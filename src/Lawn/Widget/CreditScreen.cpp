@@ -34,6 +34,9 @@
 #include "../../PvzpLib/EffectSystem.h"
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "graphics/Font.h"
+#ifdef _WIN32
+#include "graphics/GLInterface.h"
+#endif
 #include <optional>
 #include <format>
 
@@ -827,7 +830,7 @@ void CreditScreen::Draw(Graphics* g)
 	if (!mPreloaded)
 	{
 		g->SetColor(Color::Black);
-		g->FillRect(0, 0, mWidth, mHeight);
+		g->FillRect(g->mClipRect);
 		mDrawCount = 1;
 		return;
 	}
@@ -847,7 +850,7 @@ void CreditScreen::Draw(Graphics* g)
 		DrawReanimToPreload(g, ReanimationType::REANIM_SUNFLOWER);
 	}
 	g->SetColor(Color::Black);
-	g->FillRect(0, 0, mWidth, mHeight);
+	g->FillRect(g->mClipRect);
 
 	Reanimation* aCreditsReanim = mApp->ReanimationGet(mCreditsReanimID);
 	int aFrameCount = aCreditsReanim->mDefinition->mTracks.tracks->mTransforms.count - 1;
@@ -1068,6 +1071,26 @@ void CreditScreen::Draw(Graphics* g)
 		g->DrawImageF(IMAGE_BRAIN, mBrainPosX, mBrainPosY);
 	}
 }
+
+#ifdef _WIN32
+void CreditScreen::DrawAll(ModalFlags* theFlags, Graphics* g)
+{
+	Rect aVisible;
+	const bool aWideActive = mApp && mApp->mGLInterface && mApp->mGLInterface->BeginWideViewport(aVisible);
+	const bool aOldClip = mClip;
+	if (aWideActive)
+	{
+		mClip = false;
+		g->ClearClipRect();
+	}
+
+	Widget::DrawAll(theFlags, g);
+
+	mClip = aOldClip;
+	if (aWideActive)
+		mApp->mGLInterface->EndWideViewport();
+}
+#endif
 
 Reanimation* CreditScreen::FindSubReanim(Reanimation* theReanim, ReanimationType theReanimType)
 {

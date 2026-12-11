@@ -28,6 +28,15 @@
 #include "SexyAppBase.h"
 #include "MemoryImage.h"
 #include "graphics/GLImage.h"
+#ifdef _WIN32
+#include "graphics/GLInterface.h"
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <unordered_map>
+#include <cmath>
+#endif
 #include <algorithm>
 #include <mutex>
 #include <format>
@@ -1423,6 +1432,424 @@ int ImageFont::CharWidth(char32_t theChar)
 }
 
 std::mutex gRenderCritSec;
+
+#ifdef _WIN32
+namespace
+{
+constexpr int kVectorFontSuperSample = 3;
+
+struct WinGlyphKey
+{
+	char32_t ch;
+	int pixelHeight;
+	bool bold;
+	bool outline;
+
+	bool operator==(const WinGlyphKey& o) const = default;
+};
+
+struct WinGlyphKeyHash
+{
+	size_t operator()(const WinGlyphKey& k) const noexcept
+	{
+		return (static_cast<size_t>(k.ch) * 1315423911u) ^
+			(static_cast<size_t>(k.pixelHeight) << 3) ^
+			(static_cast<size_t>(k.bold) << 1) ^
+			static_cast<size_t>(k.outline);
+	}
+};
+
+struct WinCachedGlyph
+{
+	std::unique_ptr<MemoryImage> image;
+	float logicalW = 0.0f;
+	float logicalH = 0.0f;
+	float offsetX = 0.0f;
+	float offsetY = 0.0f; // offset from baseline (negative = above baseline)
+	float advance = 0.0f;
+	bool empty = true;
+};
+
+class WinVectorFontCache
+{
+public:
+	WinVectorFontCache()
+	{
+		mDC = CreateCompatibleDC(nullptr);
+		SetBkMode(mDC, TRANSPARENT);
+		SetTextColor(mDC, RGB(255, 255, 255));
+		const std::string fontPath = GetResourcePath("ui/pvz-cartoon.ttf");
+		if (Sexy::FileExists(fontPath))
+		{
+			const int wideLen = MultiByteToWideChar(CP_UTF8, 0, fontPath.c_str(), -1, nullptr, 0);
+			if (wideLen > 1)
+			{
+				mPrivateFontPath.resize(static_cast<size_t>(wideLen - 1));
+				MultiByteToWideChar(CP_UTF8, 0, fontPath.c_str(), -1, mPrivateFontPath.data(), wideLen);
+				if (AddFontResourceExW(mPrivateFontPath.c_str(), FR_PRIVATE, nullptr) > 0)
+					mLoadedPrivateFont = true;
+			}
+		}
+	}
+
+	void ClearGlyphs()
+	{
+		mGlyphs.clear();
+	}
+
+	~WinVectorFontCache()
+	{
+		if (gSexyAppBase == nullptr)
+		{
+			for (auto& [k, g] : mGlyphs)
+				g.image.release();
+		}
+		mGlyphs.clear();
+		for (auto& [k, f] : mFonts)
+			if (f) DeleteObject(f);
+		if (mBitmap) DeleteObject(mBitmap);
+		if (mDC) DeleteDC(mDC);
+		if (mLoadedPrivateFont && !mPrivateFontPath.empty())
+			RemoveFontResourceExW(mPrivateFontPath.c_str(), FR_PRIVATE, nullptr);
+	}
+
+	const WinCachedGlyph* GetGlyph(char32_t ch, int logicalPixelHeight, bool bold, bool outline)
+	{
+		if (ch <= 0x20 || ch > 0xFFFF)
+			return nullptr;
+
+		const WinGlyphKey key{ ch, logicalPixelHeight, bold, outline };
+		if (auto it = mGlyphs.find(key); it != mGlyphs.end())
+			return &it->second;
+
+		HFONT hFont = GetFont(logicalPixelHeight * kVectorFontSuperSample, bold);
+		if (!hFont)
+			return nullptr;
+
+		HGDIOBJ oldFont = SelectObject(mDC, hFont);
+		TEXTMETRICW tm{};
+		GetTextMetricsW(mDC, &tm);
+		wchar_t wc = static_cast<wchar_t>(ch);
+		SIZE sz{};
+		GetTextExtentPoint32W(mDC, &wc, 1, &sz);
+
+		const int pad = 6 * kVectorFontSuperSample;
+		const int surfW = std::max(16, static_cast<int>(sz.cx) + pad * 2);
+		const int surfH = std::max(16, static_cast<int>(tm.tmHeight) + pad * 2);
+		EnsureSurface(surfW, surfH);
+
+		// Clear working region to black
+		for (int y = 0; y < surfH; ++y)
+			std::memset(mBits + y * mSurfW, 0, static_cast<size_t>(surfW) * sizeof(uint32_t));
+
+		TextOutW(mDC, pad, pad, &wc, 1);
+		GdiFlush();
+		SelectObject(mDC, oldFont);
+
+		// Extract alpha channel
+		std::vector<uint8_t> alpha(static_cast<size_t>(surfW) * surfH, 0);
+		int minX = surfW, minY = surfH, maxX = -1, maxY = -1;
+		for (int y = 0; y < surfH; ++y)
+		{
+			const uint32_t* row = mBits + y * mSurfW;
+			for (int x = 0; x < surfW; ++x)
+			{
+				const uint32_t p = row[x];
+				const uint8_t r = static_cast<uint8_t>((p >> 16) & 0xFF);
+				const uint8_t g = static_cast<uint8_t>((p >> 8) & 0xFF);
+				const uint8_t b = static_cast<uint8_t>(p & 0xFF);
+				const uint8_t a = std::max({ r, g, b });
+				if (a > 0)
+				{
+					alpha[static_cast<size_t>(y) * surfW + x] = a;
+					if (x < minX) minX = x;
+					if (y < minY) minY = y;
+					if (x > maxX) maxX = x;
+					if (y > maxY) maxY = y;
+				}
+			}
+		}
+
+		WinCachedGlyph glyph;
+		glyph.advance = static_cast<float>(sz.cx) / kVectorFontSuperSample;
+
+		if (maxX >= minX && maxY >= minY)
+		{
+			if (outline)
+			{
+				const int radius = kVectorFontSuperSample;
+				const int oMinX = std::max(0, minX - radius);
+				const int oMinY = std::max(0, minY - radius);
+				const int oMaxX = std::min(surfW - 1, maxX + radius);
+				const int oMaxY = std::min(surfH - 1, maxY + radius);
+				std::vector<uint8_t> dilated(static_cast<size_t>(surfW) * surfH, 0);
+				for (int y = oMinY; y <= oMaxY; ++y)
+				{
+					for (int x = oMinX; x <= oMaxX; ++x)
+					{
+						uint8_t best = 0;
+						for (int dy = -radius; dy <= radius; ++dy)
+						{
+							const int sy = y + dy;
+							if (sy < 0 || sy >= surfH) continue;
+							for (int dx = -radius; dx <= radius; ++dx)
+							{
+								if (dx * dx + dy * dy > radius * radius + 1) continue;
+								const int sx = x + dx;
+								if (sx < 0 || sx >= surfW) continue;
+								best = std::max(best, alpha[static_cast<size_t>(sy) * surfW + sx]);
+							}
+						}
+						dilated[static_cast<size_t>(y) * surfW + x] = best;
+					}
+				}
+				alpha.swap(dilated);
+				minX = oMinX; minY = oMinY; maxX = oMaxX; maxY = oMaxY;
+			}
+
+			// 1px transparent border around cropped glyph for clean linear filtering
+			const int cropW = (maxX - minX + 1) + 2;
+			const int cropH = (maxY - minY + 1) + 2;
+			auto img = std::make_unique<MemoryImage>(gSexyAppBase);
+			img->Create(cropW, cropH);
+			img->mHasAlpha = true;
+			img->mHasTrans = true;
+			img->mRenderFlags |= RenderImageFlag_UseA8R8G8B8;
+			uint32_t* dst = img->GetBits();
+			std::memset(dst, 0, static_cast<size_t>(cropW) * cropH * sizeof(uint32_t));
+			for (int y = minY; y <= maxY; ++y)
+			{
+				const int dy = (y - minY) + 1;
+				for (int x = minX; x <= maxX; ++x)
+				{
+					const uint8_t a = alpha[static_cast<size_t>(y) * surfW + x];
+					if (a > 0)
+						dst[dy * cropW + (x - minX + 1)] = (static_cast<uint32_t>(a) << 24) | 0x00FFFFFFu;
+				}
+			}
+			img->BitsChanged();
+
+			glyph.image = std::move(img);
+			glyph.logicalW = static_cast<float>(cropW) / kVectorFontSuperSample;
+			glyph.logicalH = static_cast<float>(cropH) / kVectorFontSuperSample;
+			glyph.offsetX = static_cast<float>(minX - 1 - pad) / kVectorFontSuperSample;
+			glyph.offsetY = static_cast<float>(minY - 1 - pad - tm.tmAscent) / kVectorFontSuperSample;
+			glyph.empty = false;
+		}
+
+		auto [it, _] = mGlyphs.emplace(key, std::move(glyph));
+		return &it->second;
+	}
+
+private:
+	HFONT GetFont(int pixelHeight, bool bold)
+	{
+		const int key = (pixelHeight << 1) | (bold ? 1 : 0);
+		if (auto it = mFonts.find(key); it != mFonts.end())
+			return it->second;
+
+		const wchar_t* faceName = mLoadedPrivateFont ? L"ZCOOL KuaiLe" : L"YouYuan";
+		HFONT f = CreateFontW(
+			-pixelHeight, 0, 0, 0,
+			bold ? FW_BOLD : FW_NORMAL,
+			FALSE, FALSE, FALSE,
+			DEFAULT_CHARSET,
+			OUT_TT_PRECIS,
+			CLIP_DEFAULT_PRECIS,
+			ANTIALIASED_QUALITY,
+			DEFAULT_PITCH | FF_DONTCARE,
+			faceName
+		);
+		mFonts.emplace(key, f);
+		return f;
+	}
+
+	void EnsureSurface(int w, int h)
+	{
+		if (mBitmap && w <= mSurfW && h <= mSurfH)
+			return;
+		if (mBitmap)
+		{
+			DeleteObject(mBitmap);
+			mBitmap = nullptr;
+			mBits = nullptr;
+		}
+		mSurfW = std::max(w, 256);
+		mSurfH = std::max(h, 256);
+		BITMAPINFO bmi{};
+		bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+		bmi.bmiHeader.biWidth = mSurfW;
+		bmi.bmiHeader.biHeight = -mSurfH; // top-down
+		bmi.bmiHeader.biPlanes = 1;
+		bmi.bmiHeader.biBitCount = 32;
+		bmi.bmiHeader.biCompression = BI_RGB;
+		void* rawBits = nullptr;
+		mBitmap = CreateDIBSection(mDC, &bmi, DIB_RGB_COLORS, &rawBits, nullptr, 0);
+		mBits = static_cast<uint32_t*>(rawBits);
+		SelectObject(mDC, mBitmap);
+	}
+
+	HDC mDC = nullptr;
+	HBITMAP mBitmap = nullptr;
+	uint32_t* mBits = nullptr;
+	int mSurfW = 0;
+	int mSurfH = 0;
+	std::wstring mPrivateFontPath;
+	bool mLoadedPrivateFont = false;
+	std::unordered_map<int, HFONT> mFonts;
+	std::unordered_map<WinGlyphKey, WinCachedGlyph, WinGlyphKeyHash> mGlyphs;
+};
+
+WinVectorFontCache& GetWinVectorFontCache()
+{
+	static WinVectorFontCache sCache;
+	return sCache;
+}
+}
+
+void Sexy::ClearWinVectorFontCache()
+{
+	std::scoped_lock anAutoCrit(gRenderCritSec);
+	GetWinVectorFontCache().ClearGlyphs();
+}
+
+namespace
+{
+
+bool ContainsCaseInsensitive(std::string_view haystack, std::string_view needle)
+{
+	if (needle.empty() || haystack.size() < needle.size())
+		return false;
+	for (size_t i = 0; i + needle.size() <= haystack.size(); ++i)
+	{
+		bool match = true;
+		for (size_t j = 0; j < needle.size(); ++j)
+		{
+			if (std::tolower(static_cast<unsigned char>(haystack[i + j])) !=
+				std::tolower(static_cast<unsigned char>(needle[j])))
+			{
+				match = false;
+				break;
+			}
+		}
+		if (match)
+			return true;
+	}
+	return false;
+}
+}
+
+bool ImageFont::DrawStringMatrixWinVector(Graphics* g, const SexyMatrix3& theMatrix, std::string_view theString, const Color& theColor)
+{
+	std::scoped_lock anAutoCrit(gRenderCritSec);
+
+	if (!mFontData->mInitialized || mScale != 1.0 || theString.empty() ||
+		!g || !g->mDestImage || !GLImage::Check3D(g->mDestImage))
+		return false;
+
+	Prepare();
+
+	const std::string& src = mFontData->mSourceFile;
+	const bool isOutline = ContainsCaseInsensitive(src, "outline");
+	const bool isBrightGreen = ContainsCaseInsensitive(src, "brightgreeninset");
+	const bool isGreenInset = !isBrightGreen && ContainsCaseInsensitive(src, "greeninset");
+	const bool isYellow = ContainsCaseInsensitive(src, "yellow");
+	const bool isBlack = ContainsCaseInsensitive(src, "32black");
+	const bool isDisplayFont = ContainsCaseInsensitive(src, "dwarven") ||
+		ContainsCaseInsensitive(src, "houseofterror") ||
+		ContainsCaseInsensitive(src, "continuum");
+	const bool wantBold = isDisplayFont || isYellow || isGreenInset || isBrightGreen;
+	const bool wantShadow = !isOutline && !isBlack &&
+		(isYellow || isGreenInset || isBrightGreen ||
+		 ContainsCaseInsensitive(src, "houseofterror") ||
+		 ContainsCaseInsensitive(src, "dwarven"));
+
+	int logicalPx = mPointSize > 0 ? mPointSize : mHeight;
+	if (logicalPx <= 0)
+		logicalPx = 16;
+	logicalPx = std::clamp(static_cast<int>(std::lround(logicalPx * 1.02)), 11, 50);
+
+	Color baseTint = theColor;
+	if (isBrightGreen)
+	{
+		baseTint = Color(
+			theColor.mRed * 32 / 255,
+			theColor.mGreen * 238 / 255,
+			theColor.mBlue * 32 / 255,
+			theColor.mAlpha);
+	}
+	else if (isGreenInset)
+	{
+		baseTint = Color(
+			theColor.mRed * 0 / 255,
+			theColor.mGreen * 196 / 255,
+			theColor.mBlue * 0 / 255,
+			theColor.mAlpha);
+	}
+	else if (isYellow)
+	{
+		baseTint = Color(
+			theColor.mRed * 255 / 255,
+			theColor.mGreen * 232 / 255,
+			theColor.mBlue * 80 / 255,
+			theColor.mAlpha);
+	}
+	else if (isBlack)
+	{
+		baseTint = Color(0, 0, 0, theColor.mAlpha);
+	}
+
+	GLInterface* gl = static_cast<GLImage*>(g->mDestImage)->mGLInterface;
+	WinVectorFontCache& cache = GetWinVectorFontCache();
+
+	int aCurXPos = 0;
+	size_t aDecodeOffset = 0;
+	char32_t aPrevRawChar = 0;
+	char32_t aCurRawChar = 0;
+	while (UTF8DecodeNext(theString, aDecodeOffset, aCurRawChar))
+	{
+		char32_t aChar = GetMappedChar(aCurRawChar);
+		int aCharAdvance = CharWidthKern(aCurRawChar, aPrevRawChar);
+		int aCharBoxW = CharWidth(aCurRawChar);
+		if (aCharAdvance <= 0)
+			aCharAdvance = aCharBoxW;
+
+		if (const WinCachedGlyph* glyph = cache.GetGlyph(aChar, logicalPx, wantBold, isOutline))
+		{
+			if (!glyph->empty && glyph->image)
+			{
+				const float centerBias = (aCharBoxW > 0 && glyph->advance > 0.0f)
+					? (static_cast<float>(aCharBoxW) - glyph->advance) * 0.5f
+					: 0.0f;
+				const float localX = static_cast<float>(aCurXPos) + centerBias + glyph->offsetX;
+				const float localY = glyph->offsetY;
+				const Rect srcRect(0, 0, glyph->image->GetWidth(), glyph->image->GetHeight());
+
+				SexyTransform2D scaleT;
+				scaleT.Scale(glyph->logicalW / srcRect.mWidth, glyph->logicalH / srcRect.mHeight);
+
+				if (wantShadow && baseTint.mAlpha > 0)
+				{
+					SexyTransform2D st = scaleT;
+					st.Translate(localX + 1.0f, localY + 1.0f);
+					SexyMatrix3 finalS = theMatrix * st;
+					Color shadowColor(0, 0, 0, static_cast<int>(baseTint.mAlpha * 0.65f));
+					gl->BltTransformed(glyph->image.get(), &g->mClipRect, shadowColor, g->mDrawMode, srcRect, finalS, true);
+				}
+
+				SexyTransform2D lt = scaleT;
+				lt.Translate(localX, localY);
+				SexyMatrix3 finalT = theMatrix * lt;
+				gl->BltTransformed(glyph->image.get(), &g->mClipRect, baseTint, g->mDrawMode, srcRect, finalT, true);
+			}
+		}
+
+		aCurXPos += aCharAdvance;
+		aPrevRawChar = aCurRawChar;
+	}
+	return true;
+}
+#endif
 static const int POOL_SIZE = 4096;
 static RenderCommand gRenderCommandPool[POOL_SIZE];
 static RenderCommand* gRenderTail[256];
@@ -1451,6 +1878,124 @@ void ImageFont::DrawStringEx(Graphics* g, int theX, int theY, std::string_view t
 	}
 
 	Prepare();
+
+#ifdef _WIN32
+	if (theDrawnAreas == nullptr && mScale == 1.0 && !theString.empty() &&
+		g && g->mDestImage && GLImage::Check3D(g->mDestImage))
+	{
+		const std::string& src = mFontData->mSourceFile;
+		const bool isOutline = ContainsCaseInsensitive(src, "outline");
+		const bool isBrightGreen = ContainsCaseInsensitive(src, "brightgreeninset");
+		const bool isGreenInset = !isBrightGreen && ContainsCaseInsensitive(src, "greeninset");
+		const bool isYellow = ContainsCaseInsensitive(src, "yellow");
+		const bool isBlack = ContainsCaseInsensitive(src, "32black");
+		const bool isDisplayFont = ContainsCaseInsensitive(src, "dwarven") ||
+			ContainsCaseInsensitive(src, "houseofterror") ||
+			ContainsCaseInsensitive(src, "continuum");
+		const bool wantBold = isDisplayFont || isYellow || isGreenInset || isBrightGreen;
+		const bool wantShadow = !isOutline && !isBlack &&
+			(isYellow || isGreenInset || isBrightGreen ||
+			 ContainsCaseInsensitive(src, "houseofterror") ||
+			 ContainsCaseInsensitive(src, "dwarven"));
+
+		int logicalPx = mPointSize > 0 ? mPointSize : mHeight;
+		if (logicalPx <= 0)
+			logicalPx = 16;
+		logicalPx = std::clamp(static_cast<int>(std::lround(logicalPx * 1.02)), 11, 50);
+
+		Color baseTint = theColor;
+		if (isBrightGreen)
+		{
+			baseTint = Color(
+				theColor.mRed * 32 / 255,
+				theColor.mGreen * 238 / 255,
+				theColor.mBlue * 32 / 255,
+				theColor.mAlpha);
+		}
+		else if (isGreenInset)
+		{
+			baseTint = Color(
+				theColor.mRed * 0 / 255,
+				theColor.mGreen * 196 / 255,
+				theColor.mBlue * 0 / 255,
+				theColor.mAlpha);
+		}
+		else if (isYellow)
+		{
+			baseTint = Color(
+				theColor.mRed * 255 / 255,
+				theColor.mGreen * 232 / 255,
+				theColor.mBlue * 80 / 255,
+				theColor.mAlpha);
+		}
+		else if (isBlack)
+		{
+			baseTint = Color(0, 0, 0, theColor.mAlpha);
+		}
+
+		GLInterface* gl = static_cast<GLImage*>(g->mDestImage)->mGLInterface;
+		WinVectorFontCache& cache = GetWinVectorFontCache();
+
+		int aCurXPos = theX;
+		size_t aDecodeOffset = 0;
+		char32_t aPrevRawChar = 0;
+		char32_t aCurRawChar = 0;
+		while (UTF8DecodeNext(theString, aDecodeOffset, aCurRawChar))
+		{
+			char32_t aChar = GetMappedChar(aCurRawChar);
+
+			// Keep exact original ImageFont advance width so all wrapping/centering/buttons stay pixel-accurate.
+			int aCharAdvance = CharWidthKern(aCurRawChar, aPrevRawChar);
+			int aCharBoxW = CharWidth(aCurRawChar);
+			if (aCharAdvance <= 0)
+				aCharAdvance = aCharBoxW;
+
+			if (const WinCachedGlyph* glyph = cache.GetGlyph(aChar, logicalPx, wantBold, isOutline))
+			{
+				if (!glyph->empty && glyph->image)
+				{
+					const float centerBias = (aCharBoxW > 0 && glyph->advance > 0.0f)
+						? (static_cast<float>(aCharBoxW) - glyph->advance) * 0.5f
+						: 0.0f;
+					float drawX = static_cast<float>(aCurXPos) + centerBias + glyph->offsetX + g->mTransX;
+					float drawY = static_cast<float>(theY) + glyph->offsetY + g->mTransY;
+					float drawW = glyph->logicalW;
+					float drawH = glyph->logicalH;
+
+					if (g->mScaleX != 1.0f || g->mScaleY != 1.0f)
+					{
+						drawX = g->mScaleOrigX + (drawX - g->mScaleOrigX) * g->mScaleX;
+						drawY = g->mScaleOrigY + (drawY - g->mScaleOrigY) * g->mScaleY;
+						drawW *= g->mScaleX;
+						drawH *= g->mScaleY;
+					}
+
+					const Rect srcRect(0, 0, glyph->image->GetWidth(), glyph->image->GetHeight());
+					SexyTransform2D t;
+					t.Scale(drawW / srcRect.mWidth, drawH / srcRect.mHeight);
+
+					if (wantShadow && baseTint.mAlpha > 0)
+					{
+						SexyTransform2D st = t;
+						st.Translate(drawX + 1.0f, drawY + 1.0f);
+						Color shadowColor(0, 0, 0, static_cast<int>(baseTint.mAlpha * 0.65f));
+						gl->BltTransformed(glyph->image.get(), &g->mClipRect, shadowColor, g->mDrawMode, srcRect, st, true);
+					}
+
+					t.Translate(drawX, drawY);
+					gl->BltTransformed(glyph->image.get(), &g->mClipRect, baseTint, g->mDrawMode, srcRect, t, true);
+				}
+			}
+
+			aCurXPos += aCharAdvance;
+			aPrevRawChar = aCurRawChar;
+		}
+
+		if (theWidth != nullptr)
+			*theWidth = aCurXPos - theX;
+		return;
+	}
+#endif
 
 	bool colorizeImages = g->GetColorizeImages();
 	g->SetColorizeImages(true);

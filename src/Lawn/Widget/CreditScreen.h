@@ -117,6 +117,9 @@ public:
 
 	void					Update() override;
 	void					Draw(Graphics* g) override;
+#ifdef _WIN32
+	void					DrawAll(ModalFlags* theFlags, Graphics* g) override;
+#endif
 	void					KeyChar(char theChar) override;
 	void					KeyDown(KeyCode theKey) override;
 	void					MouseUp(int x, int y, int theClickCount) override;

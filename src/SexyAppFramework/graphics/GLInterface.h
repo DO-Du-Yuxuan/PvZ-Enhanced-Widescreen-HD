@@ -218,6 +218,17 @@ public:
 
 	GLImage*				GetScreenImage();
 	void					UpdateViewport();
+#ifdef _WIN32
+	bool					mWideViewportActive = false;
+	Rect					mWideVisibleRect;
+	void					DrawBackdropSides(Image* image, int imageX);
+	std::unique_ptr<Image> LoadWideBackdrop(const char* relativePath);
+	bool DrawWideBackdrop(Graphics* graphics, Image* image, const Color& tint = Color::White);
+	bool DrawWide3Slice(Image* image, int border, int y = 0, const Color& tint = Color::White);
+	bool FillWideRect(const Color& color, int drawMode = 0);
+	bool BeginWideViewport(Rect& visible);
+	void EndWideViewport();
+#endif
 	int						Init(bool IsWindowed);
 	bool					Redraw(Rect* theClipRect = nullptr);
 	void					SetVideoOnlyDraw(bool videoOnly);

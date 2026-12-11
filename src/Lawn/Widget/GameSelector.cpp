@@ -39,13 +39,37 @@
 #include "../../PvzpLib/PvzpFoley.h"
 #include "../../PvzpLib/PvzpDebug.h"
 #include "graphics/Font.h"
+#ifdef _WIN32
+#include "graphics/GLImage.h"
+#include "graphics/GLInterface.h"
+#endif
 #include "../../PvzpLib/Reanimator.h"
 #include "../../PvzpLib/PvzpParticle.h"
 #include "widget/Dialog.h"
 #include "widget/WidgetManager.h"
 #include "LevelSelector.h"
 #include <algorithm>
+#include <cmath>
 #include <format>
+
+#ifdef _WIN32
+namespace
+{
+constexpr struct MenuLayer
+{
+	const char* track;
+	const char* image;
+	int originX;
+	int originY;
+	int width;
+	int height;
+} kWideMenuLayers[] = {
+	{"SelectorScreen_BG_Center", "ui/gameselector-center.png", 0, 0, 814, 350},
+	{"SelectorScreen_BG_Left", "ui/gameselector-left.png", 452, 396, 928, 1076},
+	{"SelectorScreen_BG_Right", "ui/gameselector-right.png", 0, 0, 1530, 560},
+};
+}
+#endif
 
 static float gFlowerCenter[3][2] = { { 765.0f, 483.0f }, { 663.0f, 455.0f }, { 701.0f, 439.0f } };
 
@@ -70,6 +94,20 @@ GameSelector::GameSelector(LawnApp* theApp)
 		PvzpLoadResources(resource.c_str());
 
 	mApp = theApp;
+#ifdef _WIN32
+	for (size_t i = 0; i < std::size(kWideMenuLayers); ++i)
+	{
+		const std::string imagePath = GetResourcePath(kWideMenuLayers[i].image);
+		if (!Sexy::FileExists(imagePath))
+			continue;
+
+		std::unique_ptr<Image> image(mApp->GetImage(imagePath));
+		const MenuLayer& layer = kWideMenuLayers[i];
+		if (image && ((image->GetWidth() == layer.width && image->GetHeight() == layer.height) ||
+			(image->GetWidth() == 2 * layer.width && image->GetHeight() == 2 * layer.height)))
+			mWideMenuLayers[i] = std::move(image);
+	}
+#endif
 	mLevel = 1;
 	mLoading = false;
 	mHasTrophy = false;
@@ -548,6 +586,45 @@ void GameSelector::SyncProfile(bool theShowLoading)
 	ReportAchievement::AchievementInitForPlayer(mApp);
 }
 
+#ifdef _WIN32
+void GameSelector::DrawAll(ModalFlags* theFlags, Graphics* g)
+{
+	if (mApp->GetDialog(Dialogs::DIALOG_STORE) || mApp->GetDialog(Dialogs::DIALOG_ALMANAC))
+	{
+		Widget::DrawAll(theFlags, g);
+		return;
+	}
+
+	GLInterface& renderer = *mApp->mGLInterface;
+	Rect wideBounds;
+	const bool wideActive = mX <= 0 &&
+		std::ranges::all_of(mWideMenuLayers, [](const auto& image) { return bool(image); }) &&
+		renderer.BeginWideViewport(wideBounds);
+	if (!wideActive)
+	{
+		Widget::DrawAll(theFlags, g);
+		return;
+	}
+
+	const float slideT = std::clamp(static_cast<float>(-mX) / BOARD_WIDTH, 0.0f, 1.0f);
+	const int seamX = wideBounds.mX + static_cast<int>(std::lround((1.0f - slideT) * wideBounds.mWidth));
+	const int clipW = std::max(0, seamX - wideBounds.mX);
+	if (clipW > 0)
+	{
+		Graphics wideG(*g);
+		// Map the 0..-800 slide to 0..-wideBounds.mWidth so the menu exits cleanly past the widescreen left edge.
+		const float visualShiftX = static_cast<float>(seamX - (wideBounds.mX + wideBounds.mWidth));
+		wideG.mTransX += (visualShiftX - static_cast<float>(mX));
+		wideG.mClipRect = Rect(wideBounds.mX, 0, clipW, BOARD_HEIGHT);
+		const bool prevClip = mClip;
+		mClip = false;
+		Widget::DrawAll(theFlags, &wideG);
+		mClip = prevClip;
+	}
+	renderer.EndWideViewport();
+}
+#endif
+
 void GameSelector::Draw(Graphics* g)
 {
 	if (mApp->GetDialog(Dialogs::DIALOG_STORE) || mApp->GetDialog(Dialogs::DIALOG_ALMANAC))
@@ -555,10 +632,56 @@ void GameSelector::Draw(Graphics* g)
 
 	g->SetLinearBlend(true);
 	Reanimation* aSelectorReanim = mApp->ReanimationGet(mSelectorReanimID);
-	aSelectorReanim->DrawRenderGroup(g, 1);  // "SelectorScreen_BG"
+#ifdef _WIN32
+	GLInterface& renderer = *mApp->mGLInterface;
+	const bool drawWideMenu = renderer.mWideViewportActive &&
+		std::ranges::all_of(mWideMenuLayers, [](const auto& image) { return bool(image); });
+	const Rect& wideBounds = renderer.mWideVisibleRect;
+	const Rect* wideClip = drawWideMenu ? &g->mClipRect : nullptr;
+	if (drawWideMenu)
+	{
+		Image* sky = IMAGE_REANIM_SELECTORSCREEN_BG;
+		const int skyY = static_cast<int>(std::lround(g->mTransY));
+		renderer.StretchBlt(sky, Rect(wideBounds.mX, skyY, wideBounds.mWidth, mHeight),
+			Rect(0, 0, sky->GetWidth(), sky->GetHeight()),
+			wideClip, Color::White, Graphics::DRAWMODE_NORMAL, false);
+	}
+	else
+#endif
+	{
+		aSelectorReanim->DrawRenderGroup(g, 1);  // "SelectorScreen_BG"
+	}
 	for (int i = 0; i < 6; i++)
 		mApp->ReanimationGet(mCloudReanimID[i])->Draw(g);
+#ifdef _WIN32
+	if (drawWideMenu)
+	{
+		for (size_t i = 0; i < std::size(kWideMenuLayers); ++i)
+		{
+			const MenuLayer& layer = kWideMenuLayers[i];
+			Image* image = mWideMenuLayers[i].get();
+			ReanimatorTransform transform;
+			aSelectorReanim->GetCurrentTransform(aSelectorReanim->FindTrackIndex(layer.track), &transform);
+			const Rect source(0, 0, image->GetWidth(), image->GetHeight());
+			const float x = transform.mTransX - layer.originX + g->mTransX;
+			const float y = transform.mTransY - layer.originY + g->mTransY;
+			if (image->GetWidth() == layer.width)
+				renderer.BltClipF(image, x, y, source, wideClip, Color::White, Graphics::DRAWMODE_NORMAL);
+			else
+				renderer.StretchBlt(image, Rect(static_cast<int>(std::lround(x)), static_cast<int>(std::lround(y)), layer.width, layer.height),
+					source, wideClip, Color::White, Graphics::DRAWMODE_NORMAL, false);
+			aSelectorReanim->AssignRenderGroupToTrack(layer.track, RENDER_GROUP_HIDDEN);
+		}
+	}
+#endif
 	aSelectorReanim->DrawRenderGroup(g, RENDER_GROUP_NORMAL);
+#ifdef _WIN32
+	if (drawWideMenu)
+	{
+		for (const MenuLayer& layer : kWideMenuLayers)
+			aSelectorReanim->AssignRenderGroupToTrack(layer.track, RENDER_GROUP_NORMAL);
+	}
+#endif
 
 	if (mSelectorState == SelectorAnimState::SELECTOR_OPEN)
 	{
@@ -595,7 +718,7 @@ void GameSelector::Draw(Graphics* g)
 		float aStringWidth = Sexy::FONT_BRIANNETOD16->StringWidth(aWelcomeStr);
 		SexyTransform2D aOffsetMatrix;
 		// add the widget position so the text moves when sliding
-		aOffsetMatrix.Translate(170.5f - static_cast<int>(aStringWidth * 0.5f) + mX, 102.5f + mY);
+		aOffsetMatrix.Translate(170.5f - static_cast<int>(aStringWidth * 0.5f) + g->mTransX, 113.0f + mY);
 		PvzpDrawStringMatrix(g, Sexy::FONT_BRIANNETOD16, aOverlayMatrix * aOffsetMatrix, aWelcomeStr, Color(255, 245, 200));
 
 	}
@@ -824,7 +947,7 @@ void GameSelector::Update()
 			mHelpButton->mBtnNoDraw = false;
 			mOptionsButton->mBtnNoDraw = false;
 			mQuitButton->mBtnNoDraw = false;
-			mZombatarButton->mBtnNoDraw = false;
+			mZombatarButton->mBtnNoDraw = true;
 			mAchievementsButton->mBtnNoDraw = false;
 			mAdventureButton->mMouseVisible = true;
 			mMinigameButton->mMouseVisible = true;
@@ -941,7 +1064,7 @@ void GameSelector::Update()
 	// in the original sprites (woodsign2 board ends at 49, woodsign3 at 57).
 	const int aPreviousBoardBottom = mChangeUserButton->mY - 10 + 49;
 	const int aSignGap = mZombatarButton->mY + 7 - aPreviousBoardBottom;
-	mLevelSelectButton->Move(mZombatarButton->mX - 6, mZombatarButton->mY + 57 + aSignGap - 15);
+	mLevelSelectButton->Move(mZombatarButton->mX - 6, mZombatarButton->mY + 60 + aSignGap - 10);
 	TrackButton(mAchievementsButton, "SelectorScreen_BG_Left", 20.f, 480.f);
 	aSelectorReanim->SetImageOverride("woodsign2", (mChangeUserButton->mIsOver || mChangeUserButton->mIsDown) ? Sexy::IMAGE_REANIM_SELECTORSCREEN_WOODSIGN2_PRESS : nullptr);
 	aSelectorReanim->SetImageOverride("woodsign3", (mZombatarButton->mIsOver || mZombatarButton->mIsDown) ? Sexy::IMAGE_REANIM_SELECTORSCREEN_WOODSIGN3_PRESS : nullptr);

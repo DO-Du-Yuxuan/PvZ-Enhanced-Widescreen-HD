@@ -12,6 +12,9 @@
 #include "graphics/Graphics.h"
 #include "graphics/Image.h"
 #include "graphics/GLImage.h"
+#ifdef _WIN32
+#include "graphics/GLInterface.h"
+#endif
 #include "graphics/ImageFont.h"
 #include "widget/ButtonWidget.h"
 #include "widget/Dialog.h"
@@ -151,6 +154,10 @@ public:
 class MenuSignButton : public ButtonWidget
 {
 public:
+#ifdef _WIN32
+    std::unique_ptr<Image> mCustomSign;
+    bool mCheckedCustomSign = false;
+#endif
     MenuSignButton(int id, ButtonListener* listener, const std::string& label)
         : ButtonWidget(id, listener)
     {
@@ -161,8 +168,6 @@ public:
     }
     void Draw(Graphics* g) override
     {
-        Image* sign = IMAGE_REANIM_SELECTORSCREEN_WOODSIGN2_PRESS;
-        if (!sign) return;
         const bool down = mIsDown && mIsOver;
         const int y = down ? 2 : 0;
         // Two short chains join the new sign to the existing left-hand stack.
@@ -175,14 +180,43 @@ public:
             g->DrawLine(x - 1, 6, x + 4, 8);
             g->DrawLine(x - 1, 12, x + 4, 14);
         }
+#ifdef _WIN32
+        if (!mCheckedCustomSign && gSexyAppBase)
+        {
+            mCheckedCustomSign = true;
+            const std::string p = GetResourcePath("ui/hd/level_select_sign.png");
+            if (Sexy::FileExists(p))
+                mCustomSign.reset(gSexyAppBase->GetImage(p));
+        }
+        if (mCustomSign)
+        {
+            g->SetColorizeImages(true);
+            g->SetColor(down ? Color(215, 205, 175) : mIsOver ? Color(255, 250, 225) : Color::White);
+            g->DrawImage(mCustomSign.get(), Rect(0, 8 + y, mWidth, 54),
+                Rect(0, 0, mCustomSign->GetWidth(), mCustomSign->GetHeight()));
+            if (mIsOver && !down)
+            {
+                g->SetDrawMode(Graphics::DRAWMODE_ADDITIVE);
+                g->SetColor(Color(38, 34, 22, 255));
+                g->DrawImage(mCustomSign.get(), Rect(0, 8 + y, mWidth, 54),
+                    Rect(0, 0, mCustomSign->GetWidth(), mCustomSign->GetHeight()));
+                g->SetDrawMode(Graphics::DRAWMODE_NORMAL);
+            }
+            g->SetColorizeImages(false);
+            return;
+        }
+#endif
+        Image* sign = IMAGE_REANIM_SELECTORSCREEN_WOODSIGN2_PRESS;
+        if (!sign) return;
         g->SetColorizeImages(true);
         g->SetColor(down ? Color(210, 200, 170) : mIsOver ? Color(255, 245, 210) : Color::White);
         g->DrawImage(sign, Rect(0, 12 + y, 49, 48), Rect(0, 7, 65, 47));
         g->DrawImage(sign, Rect(49, 12 + y, mWidth - 98, 48), Rect(45, 7, 18, 47));
         g->DrawImage(sign, Rect(mWidth - 49, 12 + y, 49, 48), Rect(sign->mWidth - 65, 7, 65, 47));
         g->SetColorizeImages(false);
-        CenterLabel(g, mLabel, Rect(12, 17 + y, mWidth - 24, 36), FONT_BRIANNETOD16,
-            mIsOver ? Color(255, 245, 200) : Color(245, 245, 235));
+        CenterLabel(g, mLabel, Rect(13, 13 + y, mWidth - 24, 36), FONT_BRIANNETOD16, Color(42, 32, 22, 180));
+        CenterLabel(g, mLabel, Rect(12, 12 + y, mWidth - 24, 36), FONT_BRIANNETOD16,
+            mIsOver ? Color(255, 245, 200) : Color(245, 242, 225));
     }
 };
 
@@ -492,7 +526,16 @@ void LevelSelector::ShowStarResult(int stars, int previous, int mowers, bool rep
 
 void LevelSelector::DrawStarResult(Graphics* g)
 {
-    g->SetColor(Color(15, 26, 12, 90)); g->FillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+    g->SetColor(Color(15, 26, 12, 90));
+#ifdef _WIN32
+    if (Rect visible; mApp->mGLInterface->BeginWideViewport(visible))
+    {
+        mApp->mGLInterface->FillRect(visible, g->GetColor(), Graphics::DRAWMODE_NORMAL);
+        mApp->mGLInterface->EndWideViewport();
+    }
+    else
+#endif
+        g->FillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
     Wood(g, Rect(215, 64, 370, 66), false, false, mWoodSkin.get());
     CenterLabel(g, Text(mApp, "关卡完成", "Level complete"), Rect(230, 75, 340, 43),
         FONT_DWARVENTODCRAFT24, Color(255, 235, 175));
@@ -563,9 +606,24 @@ void LevelSelector::DrawThumbnail(Graphics* g, int level, const Rect& r)
 void LevelSelector::Draw(Graphics* g)
 {
     g->SetLinearBlend(true);
-    g->DrawImage(mBackdrop ? mBackdrop.get() : IMAGE_BACKGROUND1 ? IMAGE_BACKGROUND1 : IMAGE_CHALLENGE_BACKGROUND,
-        0, 0, BOARD_WIDTH, BOARD_HEIGHT);
-    g->SetColor(Color(24, 42, 17, 35)); g->FillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+    Image* backdrop = mBackdrop ? mBackdrop.get() :
+        IMAGE_BACKGROUND1 ? IMAGE_BACKGROUND1 : IMAGE_CHALLENGE_BACKGROUND;
+#ifdef _WIN32
+    Image* wideBackdrop = backdrop->GetWidth() > BOARD_WIDTH && backdrop->GetHeight() == BOARD_HEIGHT ?
+        backdrop : IMAGE_BACKGROUND1;
+    if (!mApp->mGLInterface->DrawWideBackdrop(g, wideBackdrop))
+#endif
+        g->DrawImage(backdrop, 0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+    g->SetColor(Color(24, 42, 17, 35));
+#ifdef _WIN32
+    if (Rect visible; mApp->mGLInterface->BeginWideViewport(visible))
+    {
+        mApp->mGLInterface->FillRect(visible, g->GetColor(), Graphics::DRAWMODE_NORMAL);
+        mApp->mGLInterface->EndWideViewport();
+    }
+    else
+#endif
+        g->FillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
     if (IsShowingStarResult())
     {
         DrawStarResult(g);

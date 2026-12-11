@@ -2268,7 +2268,8 @@ void CutScene::DrawIntro(Graphics* g)
 	if (mCutsceneTime <= TimeIntro_PanRightStart || mCutsceneTime > TimeIntro_FadeOutEnd)
 	{
 		g->SetColor(Color::Black);
-		g->FillRect(-mBoard->mX, -mBoard->mY, BOARD_WIDTH, BOARD_HEIGHT);
+		g->FillRect(g->mClipRect.mX - static_cast<int>(g->mTransX),
+			g->mClipRect.mY - static_cast<int>(g->mTransY), g->mClipRect.mWidth, g->mClipRect.mHeight);
 	}
 
 	// Draw the "PopCap Games presents" text
@@ -2282,7 +2283,7 @@ void CutScene::DrawIntro(Graphics* g)
 		PvzpDrawString(
 			g,
 			"[INTRO_PRESENTS]",
-			BOARD_WIDTH / 2 - mBoard->mX,
+			BOARD_WIDTH / 2 - mBoard->GetVisualOffsetX(),
 			310 - mBoard->mY,
 			FONT_BRIANNETOD32,
 			Color(255, 255, 255, anAlpha),
@@ -2295,8 +2296,8 @@ void CutScene::DrawIntro(Graphics* g)
 	{
 		float aScale = PvzpAnimateCurveFloat(TimeIntro_LogoStart, TimeIntro_LogoEnd, mCutsceneTime, 5, 1, PvzpCurves::CURVE_EASE_OUT);
 		float aCenter = aScale * 0.5;
-		int aOffsetX = BOARD_WIDTH / 2 - mBoard->mX, aOffsetY = BOARD_HEIGHT / 2 - mBoard->mY;
-		Rect aRect(aOffsetX - BOARD_WIDTH * aCenter, aOffsetY - 75 * aScale, BOARD_WIDTH * aScale, 150 * aScale);
+		int aOffsetX = BOARD_WIDTH / 2 - mBoard->GetVisualOffsetX(), aOffsetY = BOARD_HEIGHT / 2 - mBoard->mY;
+		Rect aRect(g->mClipRect.mX - static_cast<int>(g->mTransX), aOffsetY - 75 * aScale, g->mClipRect.mWidth, 150 * aScale);
 		g->SetColor(Color(0, 0, 0, 128));
 		g->FillRect(aRect);
 		Image* aImage = IMAGE_PVZ_LOGO;
@@ -2306,7 +2307,8 @@ void CutScene::DrawIntro(Graphics* g)
 	if (mCutsceneTime > TimeIntro_FadeOut && mCutsceneTime <= TimeIntro_FadeOutEnd)
 	{
 		g->SetColor(Color(0, 0, 0, PvzpAnimateCurve(TimeIntro_FadeOut, TimeIntro_FadeOutEnd, mCutsceneTime, 0, 255, PvzpCurves::CURVE_LINEAR)));
-		g->FillRect(-mBoard->mX, -mBoard->mY, BOARD_WIDTH, BOARD_HEIGHT);
+		g->FillRect(g->mClipRect.mX - static_cast<int>(g->mTransX),
+			g->mClipRect.mY - static_cast<int>(g->mTransY), g->mClipRect.mWidth, g->mClipRect.mHeight);
 	}
 }
 

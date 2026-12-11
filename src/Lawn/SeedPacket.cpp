@@ -935,7 +935,7 @@ void SeedBank::Draw(Graphics* g)
 
 	if (mApp->mGameScene != GameScenes::SCENE_PLAYING)
 	{
-		g->mTransX -= mBoard->mX;
+		g->mTransX -= mBoard->GetVisualOffsetX();
 		g->mTransY -= mBoard->mY;
 	}
 
@@ -987,7 +987,7 @@ void SeedBank::Draw(Graphics* g)
 
 	if (mApp->mGameScene != GameScenes::SCENE_PLAYING)
 	{
-		g->mTransX += mBoard->mX;
+		g->mTransX += mBoard->GetVisualOffsetX();
 		g->mTransY += mBoard->mY;
 	}
 }

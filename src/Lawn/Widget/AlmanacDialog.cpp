@@ -35,6 +35,9 @@
 #include "../System/ReanimationLawn.h"
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "widget/WidgetManager.h"
+#ifdef _WIN32
+#include "graphics/GLInterface.h"
+#endif
 
 bool gZombieDefeated[NUM_ZOMBIE_TYPES] = { false };
 
@@ -50,6 +53,12 @@ AlmanacDialog::AlmanacDialog(LawnApp* theApp) : LawnDialog(theApp, DIALOG_ALMANA
 
 	for (std::string& resource : mLoadedResourceNames)
 		PvzpLoadResources(resource.c_str());
+
+#ifdef _WIN32
+	mWideIndexBack = mApp->mGLInterface->LoadWideBackdrop("ui/almanac-index-wide.png");
+	mWidePlantBack = mApp->mGLInterface->LoadWideBackdrop("ui/almanac-plant-wide.png");
+	mWideZombieBack = mApp->mGLInterface->LoadWideBackdrop("ui/almanac-zombie-wide.png");
+#endif
 
 	mCloseButton = std::make_unique<GameButton>(AlmanacDialog::ALMANAC_BUTTON_CLOSE);
 	mCloseButton->SetLabel("[CLOSE_BUTTON]");
@@ -256,7 +265,11 @@ ZombieType AlmanacDialog::GetZombieType(int theIndex)
 
 void AlmanacDialog::DrawIndex(Graphics* g)
 {
-	g->DrawImage(Sexy::IMAGE_ALMANAC_INDEXBACK, 0, 0);
+#ifdef _WIN32
+	if (!mApp->mGLInterface->DrawWideBackdrop(g, mWideIndexBack.get()) &&
+		!mApp->mGLInterface->DrawWide3Slice(Sexy::IMAGE_ALMANAC_INDEXBACK, 48))
+#endif
+		g->DrawImage(Sexy::IMAGE_ALMANAC_INDEXBACK, 0, 0);
 	PvzpDrawString(g, "[SUBURBAN_ALMANAC_INDEX]", BOARD_WIDTH / 2, 60, Sexy::FONT_HOUSEOFTERROR28, Color(220, 220, 220), DrawStringJustification::DS_ALIGN_CENTER);
 
 	if (mPlant)
@@ -275,7 +288,11 @@ void AlmanacDialog::DrawIndex(Graphics* g)
 
 void AlmanacDialog::DrawPlants(Graphics* g)
 {
-	g->DrawImage(Sexy::IMAGE_ALMANAC_PLANTBACK, 0, 0);
+#ifdef _WIN32
+	if (!mApp->mGLInterface->DrawWideBackdrop(g, mWidePlantBack.get()) &&
+		!mApp->mGLInterface->DrawWide3Slice(Sexy::IMAGE_ALMANAC_PLANTBACK, 48))
+#endif
+		g->DrawImage(Sexy::IMAGE_ALMANAC_PLANTBACK, 0, 0);
 	PvzpDrawString(g, "[SUBURBAN_ALMANAC_PLANTS]", BOARD_WIDTH / 2, 48, Sexy::FONT_HOUSEOFTERROR20, Color(213, 159, 43), DrawStringJustification::DS_ALIGN_CENTER);
 
 	SeedType aSeedMouseOn = SeedHitTest(mApp->mWidgetManager->mLastMouseX, mApp->mWidgetManager->mLastMouseY);
@@ -355,7 +372,11 @@ void AlmanacDialog::DrawPlants(Graphics* g)
 
 void AlmanacDialog::DrawZombies(Graphics* g)
 {
-	g->DrawImage(Sexy::IMAGE_ALMANAC_ZOMBIEBACK, 0, 0);
+#ifdef _WIN32
+	if (!mApp->mGLInterface->DrawWideBackdrop(g, mWideZombieBack.get()) &&
+		!mApp->mGLInterface->DrawWide3Slice(Sexy::IMAGE_ALMANAC_ZOMBIEBACK, 48))
+#endif
+		g->DrawImage(Sexy::IMAGE_ALMANAC_ZOMBIEBACK, 0, 0);
 	PvzpDrawString(g, "[SUBURBAN_ALMANAC_ZOMBIES]", BOARD_WIDTH / 2, 54, Sexy::FONT_DWARVENTODCRAFT24, Color(0, 196, 0), DS_ALIGN_CENTER);
 
 	ZombieType aZombieMouseOn = ZombieHitTest(mApp->mWidgetManager->mLastMouseX, mApp->mWidgetManager->mLastMouseY);

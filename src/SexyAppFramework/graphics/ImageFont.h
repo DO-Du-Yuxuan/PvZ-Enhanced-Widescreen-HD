@@ -36,6 +36,7 @@ namespace Sexy
 
 class SexyAppBase;
 class Image;
+class SexyMatrix3;
 
 typedef std::map<char32_t, int> CharIntMap;
 
@@ -205,7 +206,14 @@ public:
 
 	virtual void			Prepare();
 	char32_t				GetMappedChar(char32_t theChar);
+#ifdef _WIN32
+	bool					DrawStringMatrixWinVector(Graphics* g, const SexyMatrix3& theMatrix, std::string_view theString, const Color& theColor);
+#endif
 };
+
+#ifdef _WIN32
+void ClearWinVectorFontCache();
+#endif
 
 }
 

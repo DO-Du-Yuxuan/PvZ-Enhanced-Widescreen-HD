@@ -41,6 +41,7 @@ enum TitleState
 namespace Sexy
 {
 	class HyperlinkWidget;
+	class Image;
 }
 
 class LawnApp;
@@ -75,6 +76,12 @@ public:
 	bool					mDisplayPartnerLogo;
 	std::atomic<bool>		mLoaderScreenIsLoaded;
 	LawnApp*				mApp;
+
+#ifdef _WIN32
+private:
+	std::unique_ptr<Sexy::Image> mWideTitleImage;
+	bool mCheckedWideTitleImage = false;
+#endif
 
 public:
 	TitleScreen(LawnApp* theApp);

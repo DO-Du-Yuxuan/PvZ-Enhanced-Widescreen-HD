@@ -783,6 +783,13 @@ bool SexyAppBase::ProcessDeferredMessages(bool singleMessage)
 
 					case SDL_WINDOWEVENT_RESIZED:
                     case SDL_WINDOWEVENT_SIZE_CHANGED:
+#ifdef _WIN32
+						if (mIsWindowed && !(SDL_GetWindowFlags(static_cast<SDL_Window*>(mWindow)) &
+							(SDL_WINDOW_FULLSCREEN | SDL_WINDOW_MAXIMIZED | SDL_WINDOW_MINIMIZED)))
+						{
+							SDL_GetWindowSize(static_cast<SDL_Window*>(mWindow), &mWindowedWidth, &mWindowedHeight);
+						}
+#endif
 						mGLInterface->UpdateViewport();
 						mWidgetManager->Resize(mScreenBounds, mGLInterface->mPresentationRect);
 						mWidgetManager->MarkAllDirty();

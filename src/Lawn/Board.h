@@ -291,6 +291,20 @@ public:
 	void							UpdateLayers();
 	void							Draw(Graphics* g) override;
 	void							DrawBackdrop(Graphics* g);
+#ifdef _WIN32
+	std::unique_ptr<Image>			mWideGreenhouseBackdrop;
+	std::unique_ptr<Image>			mWideMushroomBackdrop;
+	std::unique_ptr<Image>			mWideAquariumBackdrop;
+	std::unique_ptr<Image>			mWideTreeBackdrop;
+	bool							mLoadedWideIndoorBackdrops = false;
+	bool							mHasVisualTransX = false;
+	float							mVisualTransX = 0.0f;
+	bool HasWideLawnBackdrop() const;
+	Image* GetWideIndoorBackdrop();
+	int GetVisualOffsetX() const { return mHasVisualTransX ? static_cast<int>(std::lround(mVisualTransX)) : mX; }
+#else
+	int GetVisualOffsetX() const { return mX; }
+#endif
 	void							ButtonPress  	(int) override{}
 	void							ButtonDepress	(int) override{}
 	void							ButtonDownTick	(int) override{}

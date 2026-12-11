@@ -75,6 +75,12 @@ public:
 	bool                        mGoToTreeNow;
 	bool                        mPurchasedFullVersion;
 	bool                        mTrialLockedWhenStoreOpened;
+#ifdef _WIN32
+	std::unique_ptr<Image>      mWideBackdrop;
+	std::unique_ptr<Image>      mWideNightBackdrop;
+	std::unique_ptr<Image>      mWideCarRight;
+	std::unique_ptr<Image>      mWideCarRightNight;
+#endif
 
 public:
 	StoreScreen(LawnApp* theApp);
@@ -91,6 +97,9 @@ public:
 	void                        DrawItem(Graphics* g, int theItemPosition, StoreItem theItemType);
 	void                        Draw(Graphics* g) override;
 	void                        DrawOverlay(Graphics* g) override;
+#ifdef _WIN32
+	void                        DrawAll(ModalFlags* theFlags, Graphics* g) override;
+#endif
 	void             SetBubbleText(int theCrazyDaveMessage, int theTime, bool theClickToContinue);
 	void                        UpdateMouse();
 	void                        StorePreload();

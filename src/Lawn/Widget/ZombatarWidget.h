@@ -105,6 +105,9 @@ public:
 	void						ChangeState(ZombatarWidgetState theState);
 	void						ChangePage(ZombatarPage thePage);
 
+#ifdef _WIN32
+	void						DrawAll(ModalFlags* theFlags, Graphics* g) override;
+#endif
 	void						Draw(Graphics* g) override;
 	void						Update() override;
 	void						AddedToManager(WidgetManager* theWidgetManager) override;
@@ -153,6 +156,10 @@ private:
 	void						HandleGridClick(int theX, int theY);
 	void						HandleColorClick(int theX, int theY);
 	void						UpdateButtonState();
+#ifdef _WIN32
+	std::unique_ptr<Image>		mWideBackdrop;
+	bool						mCheckedWideBackdrop = false;
+#endif
 };
 
 #endif

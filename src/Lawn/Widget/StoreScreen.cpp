@@ -45,6 +45,10 @@
 #include "widget/WidgetManager.h"
 #include "AchievementsScreen.h"
 #include <algorithm>
+#ifdef _WIN32
+#include "graphics/GLInterface.h"
+#include "graphics/GLImage.h"
+#endif
 
 constexpr const int STORESCREEN_ITEMOFFSET_1_X = 422;
 constexpr const int STORESCREEN_ITEMOFFSET_1_Y = 206;
@@ -83,6 +87,12 @@ void StoreScreenOverlay::Draw(Graphics* g)
 StoreScreen::StoreScreen(LawnApp* theApp) : Dialog(nullptr, nullptr, DIALOG_STORE, true, theApp->GetString("STORE", "Store"), "", "", BUTTONS_NONE)
 {
 	mApp = theApp;
+#ifdef _WIN32
+	mWideBackdrop = mApp->mGLInterface->LoadWideBackdrop("ui/store-wide.png");
+	mWideNightBackdrop = mApp->mGLInterface->LoadWideBackdrop("ui/store-night-wide.png");
+	mWideCarRight.reset(mApp->GetImage("ui/store-car-right", false));
+	mWideCarRightNight.reset(mApp->GetImage("ui/store-car-right-night", false));
+#endif
 	mClip = false;
 	mStoreTime = 0;
 	mBubbleCountDown = 0;
@@ -461,11 +471,25 @@ void StoreScreen::Draw(Graphics* g)
 	int aStoreSignPosY = PvzpAnimateCurve(50, 110, mStoreTime, -150, 0, CURVE_EASE_IN_OUT);
 	if (mApp->IsNight())
 	{
-		g->DrawImage(Sexy::IMAGE_STORE_BACKGROUNDNIGHT, 0, 0);
+#ifdef _WIN32
+		if (mApp->mGLInterface->DrawWideBackdrop(g, mWideNightBackdrop.get()))
+		{
+		}
+		else if (mApp->mGLInterface->DrawWideBackdrop(g, mWideBackdrop.get(), Color(115, 130, 195)))
+		{
+			g->DrawImage(Sexy::IMAGE_STORE_BACKGROUNDNIGHT, 0, 0);
+		}
+		else if (!mApp->mGLInterface->DrawWide3Slice(Sexy::IMAGE_STORE_BACKGROUNDNIGHT, 48))
+#endif
+			g->DrawImage(Sexy::IMAGE_STORE_BACKGROUNDNIGHT, 0, 0);
 	}
 	else
 	{
-		g->DrawImage(Sexy::IMAGE_STORE_BACKGROUND, 0, 0);
+#ifdef _WIN32
+		if (!mApp->mGLInterface->DrawWideBackdrop(g, mWideBackdrop.get()) &&
+			!mApp->mGLInterface->DrawWide3Slice(Sexy::IMAGE_STORE_BACKGROUND, 48))
+#endif
+			g->DrawImage(Sexy::IMAGE_STORE_BACKGROUND, 0, 0);
 	}
 
 	if (!mHatchTimer && mHatchOpen)
@@ -486,6 +510,23 @@ void StoreScreen::Draw(Graphics* g)
 			g->DrawImage(Sexy::IMAGE_STORE_CARCLOSED_NIGHT, mShakeX + 337, mShakeY + 187);
 		}
 	}
+#ifdef _WIN32
+	if (Image* aCarRight = mApp->IsNight()
+		? (mWideCarRightNight ? mWideCarRightNight.get() : mWideCarRight.get())
+		: mWideCarRight.get())
+	{
+		if (aCarRight->GetWidth() > 0 && aCarRight->GetHeight() > 0)
+		{
+			const int aLogicalH = Sexy::IMAGE_STORE_CAR->mHeight;
+			const int aLogicalW = static_cast<int>(std::lround(static_cast<double>(aCarRight->GetWidth()) * aLogicalH / aCarRight->GetHeight()));
+			g->DrawImage(
+				aCarRight,
+				Rect(mShakeX + 196 + Sexy::IMAGE_STORE_CAR->mWidth, mShakeY + 138, aLogicalW, aLogicalH),
+				Rect(0, 0, aCarRight->GetWidth(), aCarRight->GetHeight())
+			);
+		}
+	}
+#endif
 	g->DrawImage(Sexy::IMAGE_STORE_SIGN, 285, aStoreSignPosY);
 
 	Graphics gCrazyDave = Graphics(*g);
@@ -537,6 +578,21 @@ void StoreScreen::DrawOverlay(Graphics* g)
 		}
 	}
 }
+
+#ifdef _WIN32
+void StoreScreen::DrawAll(ModalFlags* theFlags, Graphics* g)
+{
+	Rect aVisible;
+	const bool aWideActive = mApp && mApp->mGLInterface && mApp->mGLInterface->BeginWideViewport(aVisible);
+	if (aWideActive)
+		g->ClearClipRect();
+
+	Dialog::DrawAll(theFlags, g);
+
+	if (aWideActive)
+		mApp->mGLInterface->EndWideViewport();
+}
+#endif
 
 void StoreScreen::SetBubbleText(int theCrazyDaveMessage, int theTime, bool theClickToContinue)
 {

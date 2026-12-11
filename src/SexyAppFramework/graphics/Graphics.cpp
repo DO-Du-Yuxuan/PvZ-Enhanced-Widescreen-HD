@@ -27,6 +27,9 @@
 #include "Image.h"
 #include "Font.h"
 #include "GLImage.h"
+#ifdef _WIN32
+#include "GLInterface.h"
+#endif
 #include "MemoryImage.h"
 #include "misc/Rect.h"
 #include "misc/Debug.h"
@@ -93,6 +96,14 @@ Graphics::Graphics(Image* theDestImage)
 	}
 
 	mClipRect = Rect(0, 0, mDestImage->GetWidth(), mDestImage->GetHeight());
+#ifdef _WIN32
+	if (mIs3D)
+	{
+		auto* glImage = static_cast<GLImage*>(mDestImage);
+		if (glImage->mGLInterface && glImage->mGLInterface->mWideViewportActive)
+			mClipRect = glImage->mGLInterface->mWideVisibleRect;
+	}
+#endif
 }
 
 Graphics::~Graphics()
@@ -950,13 +961,33 @@ void Graphics::DrawTrianglesTex(Image *theTexture, const TriVertex theVertices[]
 
 void Graphics::ClearClipRect()
 {
+#ifdef _WIN32
+	if (mIs3D)
+	{
+		auto* glImage = static_cast<GLImage*>(mDestImage);
+		if (glImage->mGLInterface && glImage->mGLInterface->mWideViewportActive)
+		{
+			mClipRect = glImage->mGLInterface->mWideVisibleRect;
+			return;
+		}
+	}
+#endif
 	mClipRect = Rect(0, 0, mDestImage->GetWidth(), mDestImage->GetHeight());
 }
 
 void Graphics::SetClipRect(int theX, int theY, int theWidth, int theHeight)
 {
+	Rect aBounds(0, 0, mDestImage->GetWidth(), mDestImage->GetHeight());
+#ifdef _WIN32
+	if (mIs3D)
+	{
+		auto* glImage = static_cast<GLImage*>(mDestImage);
+		if (glImage->mGLInterface && glImage->mGLInterface->mWideViewportActive)
+			aBounds = glImage->mGLInterface->mWideVisibleRect;
+	}
+#endif
 	mClipRect =
-		Rect(0, 0, mDestImage->GetWidth(), mDestImage->GetHeight()).Intersection(
+		aBounds.Intersection(
 			Rect(theX + mTransX, theY + mTransY, theWidth, theHeight));
 }
 

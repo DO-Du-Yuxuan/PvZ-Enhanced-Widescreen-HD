@@ -31,6 +31,7 @@
 #include "graphics/GLInterface.h"
 #include "graphics/GLImage.h"
 #include "graphics/Graphics.h"
+#include <cmath>
 #include "graphics/MemoryImage.h"
 #include "SexyAppBase.h"
 #include <cstdlib>
@@ -1253,7 +1254,184 @@ void GLInterface::UpdateViewport()
 
 	glViewport(vx, vy, vw, vh);
 	mPresentationRect = Rect(vx, vy, vw, vh);
+#ifndef __SWITCH__
+	if (mApp && mApp->mWindow)
+	{
+		const int displayIndex = SDL_GetWindowDisplayIndex(static_cast<SDL_Window*>(mApp->mWindow));
+		SDL_DisplayMode mode{};
+		if (displayIndex >= 0 && SDL_GetCurrentDisplayMode(displayIndex, &mode) == 0 && mode.refresh_rate > 0)
+		{
+			mRefreshRate = std::max(60, mode.refresh_rate);
+			mMillisecondsPerFrame = std::max(1, 1000 / mRefreshRate);
+			mApp->mSyncRefreshRate = mRefreshRate;
+		}
+	}
+#endif
 }
+
+#ifdef _WIN32
+std::unique_ptr<Image> GLInterface::LoadWideBackdrop(const char* relativePath)
+{
+	const std::string path = GetResourcePath(relativePath);
+	if (!Sexy::FileExists(path))
+		return nullptr;
+
+	std::unique_ptr<Image> image(mApp->GetImage(path));
+	if (!image || image->GetHeight() <= 0 || image->GetWidth() <= 0 ||
+		static_cast<int64_t>(image->GetWidth()) * mHeight <= static_cast<int64_t>(mWidth) * image->GetHeight())
+		return nullptr;
+
+	return image;
+}
+
+bool GLInterface::DrawWideBackdrop(Graphics* graphics, Image* image, const Color& tint)
+{
+	(void)graphics;
+	if (!image || image->GetWidth() <= 0 || image->GetHeight() <= 0)
+		return false;
+
+	const bool wasWide = mWideViewportActive;
+	Rect visible = mWideVisibleRect;
+	if (!wasWide && !BeginWideViewport(visible))
+		return false;
+
+	const int srcW = image->GetWidth();
+	const int srcH = image->GetHeight();
+	const int logicalWidth = static_cast<int>(std::lround(static_cast<double>(srcW) * mHeight / srcH));
+	const int destX = (mWidth - logicalWidth) / 2;
+	const int destRight = destX + logicalWidth;
+	const int visibleRight = visible.mX + visible.mWidth;
+
+	if (srcW == logicalWidth && srcH == mHeight)
+	{
+		Blt(image, static_cast<float>(destX), 0.0f, Rect(0, 0, srcW, srcH), tint, Graphics::DRAWMODE_NORMAL);
+	}
+	else
+	{
+		StretchBlt(image, Rect(destX, 0, logicalWidth, mHeight), Rect(0, 0, srcW, srcH),
+			nullptr, tint, Graphics::DRAWMODE_NORMAL, false);
+	}
+
+	// Extend outermost edge strip on ultrawide displays or 1px rounding so no black seams appear.
+	if (visible.mX < destX)
+	{
+		StretchBlt(image, Rect(visible.mX, 0, destX - visible.mX, mHeight), Rect(0, 0, 1, srcH),
+			nullptr, tint, Graphics::DRAWMODE_NORMAL, false);
+	}
+	if (visibleRight > destRight)
+	{
+		StretchBlt(image, Rect(destRight, 0, visibleRight - destRight, mHeight), Rect(srcW - 1, 0, 1, srcH),
+			nullptr, tint, Graphics::DRAWMODE_NORMAL, false);
+	}
+
+	if (!wasWide)
+		EndWideViewport();
+	return true;
+}
+
+bool GLInterface::DrawWide3Slice(Image* image, int border, int y, const Color& tint)
+{
+	if (!image || image->GetWidth() <= 0 || image->GetHeight() <= 0)
+		return false;
+
+	const bool wasWide = mWideViewportActive;
+	Rect visible = mWideVisibleRect;
+	if (!wasWide && !BeginWideViewport(visible))
+		return false;
+
+	const int width = image->GetWidth();
+	const int height = image->GetHeight();
+	const int safeBorder = std::clamp(border, 1, std::max(1, width / 2 - 1));
+	const int midWidth = visible.mWidth - 2 * safeBorder;
+	if (midWidth > 0)
+	{
+		Blt(image, static_cast<float>(visible.mX), static_cast<float>(y),
+			Rect(0, 0, safeBorder, height), tint, Graphics::DRAWMODE_NORMAL);
+		StretchBlt(image, Rect(visible.mX + safeBorder, y, midWidth, height),
+			Rect(safeBorder, 0, width - 2 * safeBorder, height), nullptr, tint, Graphics::DRAWMODE_NORMAL, false);
+		Blt(image, static_cast<float>(visible.mX + visible.mWidth - safeBorder), static_cast<float>(y),
+			Rect(width - safeBorder, 0, safeBorder, height), tint, Graphics::DRAWMODE_NORMAL);
+	}
+	else
+	{
+		StretchBlt(image, Rect(visible.mX, y, visible.mWidth, height),
+			Rect(0, 0, width, height), nullptr, tint, Graphics::DRAWMODE_NORMAL, false);
+	}
+
+	if (!wasWide)
+		EndWideViewport();
+	return true;
+}
+
+bool GLInterface::FillWideRect(const Color& color, int drawMode)
+{
+	const bool wasWide = mWideViewportActive;
+	Rect visible = mWideVisibleRect;
+	if (!wasWide && !BeginWideViewport(visible))
+		return false;
+
+	FillRect(visible, color, drawMode);
+	if (!wasWide)
+		EndWideViewport();
+	return true;
+}
+
+bool GLInterface::BeginWideViewport(Rect& visible)
+{
+	const Rect& view = mPresentationRect;
+	if (view.mX <= 0 || view.mWidth <= 0)
+		return false;
+
+	int drawableWidth = 0;
+	SDL_GL_GetDrawableSize(static_cast<SDL_Window*>(mApp->mWindow), &drawableWidth, nullptr);
+	const int rightPixels = drawableWidth - view.mX - view.mWidth;
+	if (rightPixels <= 0)
+		return false;
+
+	const float unitsPerPixel = static_cast<float>(mWidth) / view.mWidth;
+	const float left = view.mX * unitsPerPixel;
+	const float right = rightPixels * unitsPerPixel;
+	const int leftWidth = static_cast<int>(std::ceil(left));
+	const int rightWidth = static_cast<int>(std::ceil(right));
+	visible = Rect(-leftWidth, 0, leftWidth + mWidth + rightWidth, mHeight);
+
+	GfxFlush();
+	float projection[16];
+	MakeOrthoMatrix(-left, mWidth + right, static_cast<float>(mHeight), 0, -10, 10, projection);
+	glViewport(0, view.mY, drawableWidth, view.mHeight);
+	glUniformMatrix4fv(gUfViewProjMtx, 1, GL_FALSE, projection);
+	mWideViewportActive = true;
+	mWideVisibleRect = visible;
+	return true;
+}
+
+void GLInterface::DrawBackdropSides(Image* image, int imageX)
+{
+	Rect visible;
+	if (!image || image->GetHeight() < mHeight || !BeginWideViewport(visible))
+		return;
+
+	const int leftWidth = std::min(-imageX, -visible.mX);
+	const int rightWidth = std::min(imageX + image->GetWidth() - mWidth, visible.mX + visible.mWidth - mWidth);
+	if (leftWidth > 0)
+		Blt(image, -leftWidth, 0, Rect(-imageX - leftWidth, 0, leftWidth, mHeight), Color::White, Graphics::DRAWMODE_NORMAL);
+	if (rightWidth > 0)
+		Blt(image, mWidth, 0, Rect(mWidth - imageX, 0, rightWidth, mHeight), Color::White, Graphics::DRAWMODE_NORMAL);
+
+	EndWideViewport();
+}
+
+void GLInterface::EndWideViewport()
+{
+	GfxFlush();
+	mWideViewportActive = false;
+	float projection[16];
+	MakeOrthoMatrix(0, static_cast<float>(mWidth), static_cast<float>(mHeight), 0, -10, 10, projection);
+	glUniformMatrix4fv(gUfViewProjMtx, 1, GL_FALSE, projection);
+	const Rect& view = mPresentationRect;
+	glViewport(view.mX, view.mY, view.mWidth, view.mHeight);
+}
+#endif
 
 int GLInterface::Init(bool IsWindowed)
 {
@@ -1456,6 +1634,30 @@ void GLInterface::PopTransform()
 		mTransformStack.pop_back();
 }
 
+#ifdef _WIN32
+static MemoryImage* ResolveHiResImage(SexyAppBase* app, MemoryImage* mem)
+{
+	if (!mem)
+		return nullptr;
+	if (mem->mHiResImage)
+		return mem->mHiResImage.get();
+	if (mem->mHiResAttempted || mem->mHiResPath.empty() || !app)
+		return nullptr;
+	mem->mHiResAttempted = true;
+	std::unique_ptr<Image> hdImg(app->GetImage(mem->mHiResPath, false));
+	if (auto* hdMem = dynamic_cast<MemoryImage*>(hdImg.get()))
+	{
+		if (hdMem->mWidth > mem->mWidth && hdMem->mHeight > mem->mHeight)
+		{
+			hdImg.release();
+			mem->mHiResImage.reset(hdMem);
+			return hdMem;
+		}
+	}
+	return nullptr;
+}
+#endif
+
 void GLInterface::Blt(Image* theImage, float theX, float theY,
 	const Rect& theSrcRect, const Color& theColor, int theDrawMode, bool linearFilter)
 {
@@ -1467,6 +1669,13 @@ void GLInterface::Blt(Image* theImage, float theX, float theY,
 	if (!PreDraw()) return;
 
 	MemoryImage* mem = (MemoryImage*)theImage;
+#ifdef _WIN32
+	if (ResolveHiResImage(mApp, mem))
+	{
+		BltClipF(theImage, theX, theY, theSrcRect, nullptr, theColor, theDrawMode, linearFilter);
+		return;
+	}
+#endif
 	if (!CreateImageTexture(mem)) return;
 
 	SetDrawMode(theDrawMode);
@@ -1530,6 +1739,25 @@ void GLInterface::BltTransformed(Image* theImage, const Rect* theClipRect,
 	if (!PreDraw()) return;
 
 	MemoryImage* mem = (MemoryImage*)theImage;
+#ifdef _WIN32
+	if (MemoryImage* hi = ResolveHiResImage(mApp, mem);
+		hi && mem->mWidth > 0 && mem->mHeight > 0 &&
+		theSrcRect.mWidth > 0 && theSrcRect.mHeight > 0)
+	{
+		const float sx = static_cast<float>(hi->mWidth) / mem->mWidth;
+		const float sy = static_cast<float>(hi->mHeight) / mem->mHeight;
+		const int hx = std::clamp(static_cast<int>(std::lround(theSrcRect.mX * sx)), 0, hi->mWidth - 1);
+		const int hy = std::clamp(static_cast<int>(std::lround(theSrcRect.mY * sy)), 0, hi->mHeight - 1);
+		const int hw = std::clamp(static_cast<int>(std::lround(theSrcRect.mWidth * sx)), 1, hi->mWidth - hx);
+		const int hh = std::clamp(static_cast<int>(std::lround(theSrcRect.mHeight * sy)), 1, hi->mHeight - hy);
+		const Rect hiSrc(hx, hy, hw, hh);
+		SexyTransform2D invScale;
+		invScale.Scale(static_cast<float>(theSrcRect.mWidth) / hw, static_cast<float>(theSrcRect.mHeight) / hh);
+		const SexyMatrix3 hiTransform = theTransform * invScale;
+		BltTransformed(hi, theClipRect, theColor, theDrawMode, hiSrc, hiTransform, true, theX, theY, center);
+		return;
+	}
+#endif
 	if (!CreateImageTexture(mem)) return;
 
 	SetDrawMode(theDrawMode);

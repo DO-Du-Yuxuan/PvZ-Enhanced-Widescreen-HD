@@ -35,6 +35,9 @@
 #include "misc/KeyCodes.h"
 #include "widget/Dialog.h"
 #include "widget/WidgetManager.h"
+#ifdef _WIN32
+#include "graphics/GLInterface.h"
+#endif
 
 #include <algorithm>
 #include <cstring>
@@ -971,6 +974,38 @@ void ZombatarWidget::DrawAvatarBox(Graphics* g)
 	mPreviewZombie->Draw(&aZombieGraphics);
 }
 
+#ifdef _WIN32
+void ZombatarWidget::DrawAll(ModalFlags* theFlags, Graphics* g)
+{
+	if (!mApp->mPlayerInfo || mX >= BOARD_WIDTH)
+		return;
+
+	GLInterface& renderer = *mApp->mGLInterface;
+	Rect visible;
+	if (!renderer.BeginWideViewport(visible))
+	{
+		Widget::DrawAll(theFlags, g);
+		return;
+	}
+
+	const float slideT = std::clamp(static_cast<float>(BOARD_WIDTH - mX) / BOARD_WIDTH, 0.0f, 1.0f);
+	const int seamX = visible.mX + static_cast<int>(std::lround((1.0f - slideT) * visible.mWidth));
+	const int clipW = std::max(0, (visible.mX + visible.mWidth) - seamX);
+	if (clipW > 0)
+	{
+		Graphics wideG(*g);
+		const float visualShiftX = static_cast<float>(seamX - visible.mX);
+		wideG.mTransX += (visualShiftX - static_cast<float>(mX));
+		wideG.mClipRect = Rect(seamX, 0, clipW, BOARD_HEIGHT);
+		const bool prevClip = mClip;
+		mClip = false;
+		Widget::DrawAll(theFlags, &wideG);
+		mClip = prevClip;
+	}
+	renderer.EndWideViewport();
+}
+#endif
+
 void ZombatarWidget::Draw(Graphics* g)
 {
 	if (!mApp->mPlayerInfo || mX >= BOARD_WIDTH)
@@ -995,6 +1030,72 @@ void ZombatarWidget::Draw(Graphics* g)
 
 void ZombatarWidget::DrawMainBackground(Graphics* g)
 {
+#ifdef _WIN32
+	auto& renderer = *mApp->mGLInterface;
+	if (renderer.mWideViewportActive)
+	{
+		if (!mCheckedWideBackdrop)
+		{
+			mCheckedWideBackdrop = true;
+			mWideBackdrop = renderer.LoadWideBackdrop("ui/zombatar-wide.png");
+		}
+		const Rect& visible = renderer.mWideVisibleRect;
+		const Rect& clip = g->mClipRect;
+		if (clip.mWidth <= 0)
+			return;
+
+		const int baseX = static_cast<int>(std::lround(g->mTransX));
+		const int baseY = static_cast<int>(std::lround(g->mTransY));
+		if (mWideBackdrop)
+		{
+			Image* wide = mWideBackdrop.get();
+			const int srcW = wide->GetWidth();
+			const int srcH = wide->GetHeight();
+			const int logicalW = static_cast<int>(std::lround(static_cast<double>(srcW) * BOARD_HEIGHT / srcH));
+			const int destX = baseX + (BOARD_WIDTH - logicalW) / 2;
+			renderer.StretchBlt(wide, Rect(destX, baseY, logicalW, BOARD_HEIGHT),
+				Rect(0, 0, srcW, srcH), &clip, Color::White, Graphics::DRAWMODE_NORMAL, false);
+			if (clip.mX < destX)
+				renderer.StretchBlt(wide, Rect(clip.mX, baseY, destX - clip.mX, BOARD_HEIGHT),
+					Rect(0, 0, 1, srcH), &clip, Color::White, Graphics::DRAWMODE_NORMAL, false);
+			if (clip.mX + clip.mWidth > destX + logicalW)
+				renderer.StretchBlt(wide, Rect(destX + logicalW, baseY, (clip.mX + clip.mWidth) - (destX + logicalW), BOARD_HEIGHT),
+					Rect(srcW - 1, 0, 1, srcH), &clip, Color::White, Graphics::DRAWMODE_NORMAL, false);
+			return;
+		}
+
+		// Seamless mirrored-edge extension of the original 800x600 night backyard (zero distortion).
+		Image* bg = IMAGE_ZOMBATAR_MAIN_BG;
+		const int w = bg->GetWidth();
+		const int h = bg->GetHeight();
+		renderer.BltClipF(bg, static_cast<float>(baseX), static_cast<float>(baseY),
+			Rect(0, 0, w, h), &clip, Color::White, Graphics::DRAWMODE_NORMAL);
+		const int leftEdge = baseX;
+		if (clip.mX < leftEdge)
+		{
+			const int need = leftEdge - clip.mX;
+			const int tile = std::min(need, w);
+			renderer.StretchBlt(bg, Rect(leftEdge - tile, baseY, tile, h),
+				Rect(0, 0, tile, h), &clip, Color::White, Graphics::DRAWMODE_NORMAL, false, true);
+			if (clip.mX < leftEdge - tile)
+				renderer.StretchBlt(bg, Rect(clip.mX, baseY, (leftEdge - tile) - clip.mX, h),
+					Rect(tile - 1, 0, 1, h), &clip, Color::White, Graphics::DRAWMODE_NORMAL, false);
+		}
+		const int rightEdge = baseX + w;
+		const int clipRight = clip.mX + clip.mWidth;
+		if (clipRight > rightEdge)
+		{
+			const int need = clipRight - rightEdge;
+			const int tile = std::min(need, w);
+			renderer.StretchBlt(bg, Rect(rightEdge, baseY, tile, h),
+				Rect(w - tile, 0, tile, h), &clip, Color::White, Graphics::DRAWMODE_NORMAL, false, true);
+			if (clipRight > rightEdge + tile)
+				renderer.StretchBlt(bg, Rect(rightEdge + tile, baseY, clipRight - (rightEdge + tile), h),
+					Rect(w - tile, 0, 1, h), &clip, Color::White, Graphics::DRAWMODE_NORMAL, false);
+		}
+		return;
+	}
+#endif
 	g->DrawImage(IMAGE_ZOMBATAR_MAIN_BG, 0, 0);
 }
 

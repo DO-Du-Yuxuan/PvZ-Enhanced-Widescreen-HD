@@ -37,10 +37,16 @@
 #include "../../PvzpLib/PvzpCommon.h"
 #include "../../PvzpLib/PvzpStringFile.h"
 #include "AchievementsScreen.h"
+#ifdef _WIN32
+#include "graphics/GLInterface.h"
+#endif
 
 AwardScreen::AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowingAchievements)
 {
 	mApp = theApp;
+#ifdef _WIN32
+	mWideBackdrop = mApp->mGLInterface->LoadWideBackdrop("ui/award-wide.png");
+#endif
 	mClip = false;
 	mFadeInCounter = 180;
 	mAchievementAnimTime = 0;
@@ -266,7 +272,11 @@ bool AwardScreen::IsPaperNote()
 
 void AwardScreen::DrawBottom(Graphics* g, std::string_view theTitle, std::string_view theAward, std::string_view theMessage)
 {
-	g->DrawImage(Sexy::IMAGE_AWARDSCREEN_BACK, 0, 0);
+#ifdef _WIN32
+	if (!mApp->mGLInterface->DrawWideBackdrop(g, mWideBackdrop.get()) &&
+		!mApp->mGLInterface->DrawWide3Slice(Sexy::IMAGE_AWARDSCREEN_BACK, 48))
+#endif
+		g->DrawImage(Sexy::IMAGE_AWARDSCREEN_BACK, 0, 0);
 	PvzpDrawString(g, theTitle, BOARD_WIDTH / 2, 58, Sexy::FONT_DWARVENTODCRAFT24, Color(213, 159, 43), DS_ALIGN_CENTER);
 	PvzpDrawString(g, theAward, BOARD_WIDTH / 2, 326, Sexy::FONT_DWARVENTODCRAFT18YELLOW, Color::White, DS_ALIGN_CENTER);
 	PvzpDrawStringWrapped(g, theMessage, Rect(285, 360, 230, 90), Sexy::FONT_BRIANNETOD16, Color(40, 50, 90), DS_ALIGN_CENTER_VERTICAL_MIDDLE);
@@ -297,18 +307,42 @@ void AwardScreen::Draw(Graphics* g)
 		DrawAchievements(g);
 	else if (mAwardType == AWARD_CREDITS_ZOMBIENOTE)
 	{
-		g->SetColor(Color(125, 200, 255, 255));
-		g->SetColorizeImages(true);
-		g->DrawImage(Sexy::IMAGE_BACKGROUND6BOSS, -900, -400, 2800, 1200);
-		g->SetColorizeImages(false);
-		g->SetColor(Color(0, 0, 0, 64));
-		g->FillRect(0, 525, BOARD_WIDTH, BOARD_HEIGHT);
+#ifdef _WIN32
+		if (Rect visible; mApp->mGLInterface->BeginWideViewport(visible))
+		{
+			auto& renderer = *mApp->mGLInterface;
+			Image* bg = Sexy::IMAGE_BACKGROUND6BOSS;
+			renderer.StretchBlt(bg, Rect(-900, -400, 2800, 1200), Rect(0, 0, bg->GetWidth(), bg->GetHeight()),
+				nullptr, Color(125, 200, 255, 255), Graphics::DRAWMODE_NORMAL, false);
+			renderer.FillRect(Rect(visible.mX, 525, visible.mWidth, BOARD_HEIGHT - 525), Color(0, 0, 0, 64), Graphics::DRAWMODE_NORMAL);
+			renderer.EndWideViewport();
+		}
+		else
+#endif
+		{
+			g->SetColor(Color(125, 200, 255, 255));
+			g->SetColorizeImages(true);
+			g->DrawImage(Sexy::IMAGE_BACKGROUND6BOSS, -900, -400, 2800, 1200);
+			g->SetColorizeImages(false);
+			g->SetColor(Color(0, 0, 0, 64));
+			g->FillRect(0, 525, BOARD_WIDTH, BOARD_HEIGHT);
+		}
 		g->DrawImage(Sexy::IMAGE_ZOMBIE_NOTE, 75, 60);
 		g->DrawImage(Sexy::IMAGE_CREDITS_ZOMBIENOTE, 149, 103, 475, 325);
 	}
 	else if (mAwardType == AWARD_HELP_ZOMBIENOTE)
 	{
-		g->DrawImage(Sexy::IMAGE_BACKGROUND1, -700, -300, 2800, 1200);
+#ifdef _WIN32
+		if (Rect visible; mApp->mGLInterface->BeginWideViewport(visible))
+		{
+			Image* bg = Sexy::IMAGE_BACKGROUND1;
+			mApp->mGLInterface->StretchBlt(bg, Rect(-700, -300, 2800, 1200), Rect(0, 0, bg->GetWidth(), bg->GetHeight()),
+				nullptr, Color::White, Graphics::DRAWMODE_NORMAL, false);
+			mApp->mGLInterface->EndWideViewport();
+		}
+		else
+#endif
+			g->DrawImage(Sexy::IMAGE_BACKGROUND1, -700, -300, 2800, 1200);
 		g->DrawImage(Sexy::IMAGE_ZOMBIE_NOTE, 80, 80);
 		g->DrawImage(Sexy::IMAGE_ZOMBIE_NOTE_HELP, 131, 132);
 	}
@@ -350,7 +384,17 @@ void AwardScreen::Draw(Graphics* g)
 		}
 		else if (aLevel == 10)
 		{
-			g->DrawImage(Sexy::IMAGE_BACKGROUND1, -700, -300, 2800, 1200);
+#ifdef _WIN32
+			if (Rect visible; mApp->mGLInterface->BeginWideViewport(visible))
+			{
+				Image* bg = Sexy::IMAGE_BACKGROUND1;
+				mApp->mGLInterface->StretchBlt(bg, Rect(-700, -300, 2800, 1200), Rect(0, 0, bg->GetWidth(), bg->GetHeight()),
+					nullptr, Color::White, Graphics::DRAWMODE_NORMAL, false);
+				mApp->mGLInterface->EndWideViewport();
+			}
+			else
+#endif
+				g->DrawImage(Sexy::IMAGE_BACKGROUND1, -700, -300, 2800, 1200);
 			g->DrawImage(Sexy::IMAGE_ZOMBIE_NOTE, 80, 80);
 			g->DrawImage(Sexy::IMAGE_ZOMBIE_NOTE1, 131, 132);
 			PvzpDrawString(g, "[FOUND_NOTE]", BOARD_WIDTH / 2, 70, Sexy::FONT_DWARVENTODCRAFT24, Color(255, 200, 0, 255), DS_ALIGN_CENTER);
@@ -362,7 +406,17 @@ void AwardScreen::Draw(Graphics* g)
 		}
 		else if (aLevel == 20)
 		{
-			g->DrawImage(Sexy::IMAGE_BACKGROUND2, -700, -300, 2800, 1200);
+#ifdef _WIN32
+			if (Rect visible; mApp->mGLInterface->BeginWideViewport(visible))
+			{
+				Image* bg = Sexy::IMAGE_BACKGROUND2;
+				mApp->mGLInterface->StretchBlt(bg, Rect(-700, -300, 2800, 1200), Rect(0, 0, bg->GetWidth(), bg->GetHeight()),
+					nullptr, Color::White, Graphics::DRAWMODE_NORMAL, false);
+				mApp->mGLInterface->EndWideViewport();
+			}
+			else
+#endif
+				g->DrawImage(Sexy::IMAGE_BACKGROUND2, -700, -300, 2800, 1200);
 			g->DrawImage(Sexy::IMAGE_ZOMBIE_NOTE, 80, 80);
 			g->DrawImage(Sexy::IMAGE_ZOMBIE_NOTE2, 133, 127);
 			PvzpDrawString(g, "[FOUND_NOTE]", BOARD_WIDTH / 2, 70, Sexy::FONT_DWARVENTODCRAFT24, Color(255, 200, 0, 255), DS_ALIGN_CENTER);
@@ -374,7 +428,17 @@ void AwardScreen::Draw(Graphics* g)
 		}
 		else if (aLevel == 30)
 		{
-			g->DrawImage(Sexy::IMAGE_BACKGROUND1, -700, -300, 2800, 1200);
+#ifdef _WIN32
+			if (Rect visible; mApp->mGLInterface->BeginWideViewport(visible))
+			{
+				Image* bg = Sexy::IMAGE_BACKGROUND1;
+				mApp->mGLInterface->StretchBlt(bg, Rect(-700, -300, 2800, 1200), Rect(0, 0, bg->GetWidth(), bg->GetHeight()),
+					nullptr, Color::White, Graphics::DRAWMODE_NORMAL, false);
+				mApp->mGLInterface->EndWideViewport();
+			}
+			else
+#endif
+				g->DrawImage(Sexy::IMAGE_BACKGROUND1, -700, -300, 2800, 1200);
 			g->DrawImage(Sexy::IMAGE_ZOMBIE_NOTE, 80, 80);
 			g->DrawImage(Sexy::IMAGE_ZOMBIE_NOTE3, 120, 117);
 			PvzpDrawString(g, "[FOUND_NOTE]", BOARD_WIDTH / 2, 70, Sexy::FONT_DWARVENTODCRAFT24, Color(255, 200, 0, 255), DS_ALIGN_CENTER);
@@ -386,7 +450,17 @@ void AwardScreen::Draw(Graphics* g)
 		}
 		else if (aLevel == 40)
 		{
-			g->DrawImage(Sexy::IMAGE_BACKGROUND2, -700, -300, 2800, 1200);
+#ifdef _WIN32
+			if (Rect visible; mApp->mGLInterface->BeginWideViewport(visible))
+			{
+				Image* bg = Sexy::IMAGE_BACKGROUND2;
+				mApp->mGLInterface->StretchBlt(bg, Rect(-700, -300, 2800, 1200), Rect(0, 0, bg->GetWidth(), bg->GetHeight()),
+					nullptr, Color::White, Graphics::DRAWMODE_NORMAL, false);
+				mApp->mGLInterface->EndWideViewport();
+			}
+			else
+#endif
+				g->DrawImage(Sexy::IMAGE_BACKGROUND2, -700, -300, 2800, 1200);
 			g->DrawImage(Sexy::IMAGE_ZOMBIE_NOTE, 80, 80);
 			g->DrawImage(Sexy::IMAGE_ZOMBIE_NOTE4, 102, 117);
 			PvzpDrawString(g, "[FOUND_NOTE]", BOARD_WIDTH / 2, 70, Sexy::FONT_DWARVENTODCRAFT24, Color(255, 200, 0, 255), DS_ALIGN_CENTER);
@@ -398,7 +472,17 @@ void AwardScreen::Draw(Graphics* g)
 		}
 		else if (aLevel == 50)
 		{
-			g->DrawImage(Sexy::IMAGE_BACKGROUND1, -700, -300, 2800, 1200);
+#ifdef _WIN32
+			if (Rect visible; mApp->mGLInterface->BeginWideViewport(visible))
+			{
+				Image* bg = Sexy::IMAGE_BACKGROUND1;
+				mApp->mGLInterface->StretchBlt(bg, Rect(-700, -300, 2800, 1200), Rect(0, 0, bg->GetWidth(), bg->GetHeight()),
+					nullptr, Color::White, Graphics::DRAWMODE_NORMAL, false);
+				mApp->mGLInterface->EndWideViewport();
+			}
+			else
+#endif
+				g->DrawImage(Sexy::IMAGE_BACKGROUND1, -700, -300, 2800, 1200);
 			g->DrawImage(Sexy::IMAGE_ZOMBIE_NOTE, 80, 80);
 			g->DrawImage(Sexy::IMAGE_ZOMBIE_FINAL_NOTE, 114, 138);
 			PvzpDrawString(g, "[FOUND_NOTE]", BOARD_WIDTH / 2, 70, Sexy::FONT_DWARVENTODCRAFT24, Color(255, 200, 0, 255), DS_ALIGN_CENTER);
@@ -419,8 +503,14 @@ void AwardScreen::Draw(Graphics* g)
 	mContinueButton->Draw(g);
 
 	int aFadeInAlpha = PvzpAnimateCurve(180, 0, mFadeInCounter, 255, 0, CURVE_LINEAR);
-	g->SetColor(IsPaperNote() ? Color(0, 0, 0, aFadeInAlpha) : Color(255, 255, 255, aFadeInAlpha));
-	g->FillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+	const Color aFadeColor = IsPaperNote() ? Color(0, 0, 0, aFadeInAlpha) : Color(255, 255, 255, aFadeInAlpha);
+#ifdef _WIN32
+	if (aFadeInAlpha > 0 && !mApp->mGLInterface->FillWideRect(aFadeColor))
+#endif
+	{
+		g->SetColor(aFadeColor);
+		g->FillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+	}
 }
 
 void AwardScreen::Update()
@@ -600,8 +690,13 @@ void AwardScreen::MouseUp([[maybe_unused]] int x, [[maybe_unused]] int y, int th
 void AwardScreen::DrawAchievements(Graphics* g) {
 	g->SetColorizeImages(true);
 	// Rect aTextWrap = Rect(0, 0, 0, 77); // unused
-	g->SetColor(Color(255, 255, 255));
-	g->FillRect(0, 0, mWidth, mHeight);
+#ifdef _WIN32
+	if (!mApp->mGLInterface->FillWideRect(Color(255, 255, 255)))
+#endif
+	{
+		g->SetColor(Color(255, 255, 255));
+		g->FillRect(0, 0, mWidth, mHeight);
+	}
 	g->SetColorizeImages(false);
 
 	g->DrawImage(IMAGE_CHALLENGE_BACKGROUND, 0, 0);

@@ -37,6 +37,9 @@
 #include "../../PvzpLib/PvzpParticle.h"
 #include "widget/Dialog.h"
 #include "widget/WidgetManager.h"
+#ifdef _WIN32
+#include "graphics/GLInterface.h"
+#endif
 
 Rect aBackButtonRect = { 120, 35, 130, 80 };
 
@@ -73,6 +76,10 @@ AchievementsWidget::AchievementsWidget(LawnApp* theApp) {
 	mScrollDecay = 1;
 	mDidPressMoreButton = false;
 	mMoreRockRect = Rect(710, 470, IMAGE_ACHEESEMENTS_MORE_ROCK->mWidth - 25, IMAGE_ACHEESEMENTS_MORE_ROCK->mHeight - 50);
+#ifdef _WIN32
+	mWideTopBack = mApp->mGLInterface->LoadWideBackdrop("ui/achievements-top-wide.png");
+	mWideHoleTile = mApp->mGLInterface->LoadWideBackdrop("ui/achievements-hole-wide.png");
+#endif
 }
 
 AchievementsWidget::~AchievementsWidget() {
@@ -106,11 +113,59 @@ void AchievementsWidget::Update() {
 }
 
 void AchievementsWidget::Draw(Graphics* g) {
-	g->DrawImage(IMAGE_SELECTORSCREEN_ACHIEVEMENTS_BG, 0, 0);
-
 	int aHeight = IMAGE_SELECTORSCREEN_ACHIEVEMENTS_BG->mHeight;
-	for (int i = 1; i <= 70; i++)
-		g->DrawImage(IMAGE_ACHEESEMENTS_HOLE_TILE, 0, aHeight * i);
+#ifdef _WIN32
+	if (Rect visible; mApp->mGLInterface->BeginWideViewport(visible))
+	{
+		auto& renderer = *mApp->mGLInterface;
+		const float baseY = g->mTransY;
+		auto drawWideRow = [&](Image* wideImg, Image* fallbackImg, float rowY) {
+			if (rowY + aHeight <= 0 || rowY >= BOARD_HEIGHT)
+				return;
+			if (wideImg)
+			{
+				const int srcW = wideImg->GetWidth();
+				const int srcH = wideImg->GetHeight();
+				const int logicalH = aHeight;
+				const int logicalW = static_cast<int>(std::lround(static_cast<double>(srcW) * logicalH / srcH));
+				const int x = (BOARD_WIDTH - logicalW) / 2;
+				const int ry = static_cast<int>(std::lround(rowY));
+				renderer.StretchBlt(wideImg, Rect(x, ry, logicalW, logicalH),
+					Rect(0, 0, srcW, srcH), nullptr, Color::White, Graphics::DRAWMODE_NORMAL, false);
+				if (visible.mX < x)
+					renderer.StretchBlt(wideImg, Rect(visible.mX, ry, x - visible.mX, logicalH),
+						Rect(0, 0, 1, srcH), nullptr, Color::White, Graphics::DRAWMODE_NORMAL, false);
+				if (visible.mX + visible.mWidth > x + logicalW)
+					renderer.StretchBlt(wideImg, Rect(x + logicalW, ry, visible.mX + visible.mWidth - (x + logicalW), logicalH),
+						Rect(srcW - 1, 0, 1, srcH), nullptr, Color::White, Graphics::DRAWMODE_NORMAL, false);
+			}
+			else if (fallbackImg)
+			{
+				const int w = fallbackImg->GetWidth();
+				const int h = fallbackImg->GetHeight();
+				const int x = (BOARD_WIDTH - w) / 2;
+				renderer.Blt(fallbackImg, static_cast<float>(x), rowY, Rect(0, 0, w, h), Color::White, Graphics::DRAWMODE_NORMAL);
+				if (visible.mX < x)
+					renderer.StretchBlt(fallbackImg, Rect(visible.mX, static_cast<int>(std::lround(rowY)), x - visible.mX, h),
+						Rect(0, 0, 1, h), nullptr, Color::White, Graphics::DRAWMODE_NORMAL, false);
+				if (visible.mX + visible.mWidth > x + w)
+					renderer.StretchBlt(fallbackImg, Rect(x + w, static_cast<int>(std::lround(rowY)), visible.mX + visible.mWidth - (x + w), h),
+						Rect(w - 1, 0, 1, h), nullptr, Color::White, Graphics::DRAWMODE_NORMAL, false);
+			}
+		};
+
+		drawWideRow(mWideTopBack.get(), IMAGE_SELECTORSCREEN_ACHIEVEMENTS_BG, baseY);
+		for (int i = 1; i <= 70; i++)
+			drawWideRow(mWideHoleTile.get(), IMAGE_ACHEESEMENTS_HOLE_TILE, baseY + aHeight * i);
+		renderer.EndWideViewport();
+	}
+	else
+#endif
+	{
+		g->DrawImage(IMAGE_SELECTORSCREEN_ACHIEVEMENTS_BG, 0, 0);
+		for (int i = 1; i <= 70; i++)
+			g->DrawImage(IMAGE_ACHEESEMENTS_HOLE_TILE, 0, aHeight * i);
+	}
 
 	g->DrawImage(IMAGE_ACHEESEMENTS_BOOKWORM, 0, 1125);
 	g->DrawImage(IMAGE_ACHEESEMENTS_BEJEWELED, 0, 2250);

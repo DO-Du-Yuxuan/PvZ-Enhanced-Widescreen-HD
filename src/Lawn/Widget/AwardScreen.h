@@ -61,6 +61,9 @@ public:
 	int									mAchievementAnimTime;	//+0xBC
 	bool								mShowingAchievements;	//+0xD8
 	std::vector<AchievementScreenItem>	mAchievementItems;		//+0xC0
+#ifdef _WIN32
+	std::unique_ptr<Image>				mWideBackdrop;
+#endif
 
 public:
 	AwardScreen(LawnApp* theApp, AwardType theAwardType, bool theShowingAchievements = false);
@@ -68,7 +71,7 @@ public:
 
 	bool		IsPaperNote();
 	void				Resize(int theX, int theY, int theWidth, int theHeight) override { Widget::Resize(theX, theY, theWidth, theHeight); }
-	static void			DrawBottom(Graphics* g, std::string_view theTitle, std::string_view theAward, std::string_view theMessage);
+	void			DrawBottom(Graphics* g, std::string_view theTitle, std::string_view theAward, std::string_view theMessage);
 	void				DrawAwardSeed(Graphics* g);
 	void				Draw(Graphics* g) override;
 	void				Update() override;

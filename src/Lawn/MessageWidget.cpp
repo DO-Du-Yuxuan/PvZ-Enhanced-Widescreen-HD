@@ -478,11 +478,12 @@ void MessageWidget::Draw(Graphics* g)
 		if (aRectHeight > 0)
 		{
 			aOutlineColor = Color(0, 0, 0, 128);
-			Rect aRect(0, aPosY, BOARD_WIDTH, aRectHeight);
+			const int aBarX = g->mClipRect.mX - static_cast<int>(g->mTransX);
+			const int aBarW = std::max(BOARD_WIDTH, g->mClipRect.mWidth);
 			g->SetColor(aOutlineColor);
-			g->FillRect(aRect);
+			g->FillRect(Rect(aBarX, aPosY, aBarW, aRectHeight));
 
-			aRect.mY += aTextOffsetY;
+			Rect aRect(0, aPosY + aTextOffsetY, BOARD_WIDTH, aRectHeight);
 			PvzpDrawStringWrapped(g, mLabel, aRect, aFont, aColor, DrawStringJustification::DS_ALIGN_CENTER_VERTICAL_MIDDLE);
 		}
 		else

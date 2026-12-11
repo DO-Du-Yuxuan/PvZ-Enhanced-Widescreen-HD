@@ -39,7 +39,7 @@ using namespace Sexy;
 
 namespace
 {
-#if defined(__IPHONEOS__) || defined(__APPLE__)
+#if defined(__IPHONEOS__) || defined(__APPLE__) || defined(_WIN32)
 class GameSpeedButton : public LawnStoneButton
 {
 public:
@@ -120,8 +120,12 @@ NewOptionsDialog::NewOptionsDialog(LawnApp* theApp, bool theFromGameSelector) :
 	// option rows for gameplay settings instead of desktop display switches.
 	mHardwareAccelerationCheckbox->SetVisible(false);
 	mFullscreenCheckbox->SetVisible(false);
+#elif defined(_WIN32)
+	// Windows OpenGL build always uses hardware acceleration.
+	mHardwareAccelerationCheckbox->SetVisible(false);
+	mHardwareAccelerationCheckbox->SetDisabled(true);
 #endif
-#if defined(__IPHONEOS__) || defined(__APPLE__)
+#if defined(__IPHONEOS__) || defined(__APPLE__) || defined(_WIN32)
 	mAutoCollectSunCheckbox = MakeNewCheckbox(NewOptionsDialog_AutoCollectSun, this, theApp->mAutoCollectSun);
 	mAutoCollectMoneyCheckbox = MakeNewCheckbox(NewOptionsDialog_AutoCollectMoney, this, theApp->mAutoCollectMoney);
 	mShowHealthCheckbox = MakeNewCheckbox(NewOptionsDialog_ShowHealth, this, theApp->mShowHealth);
@@ -172,7 +176,7 @@ int NewOptionsDialog::GetPreferredHeight([[maybe_unused]] int theWidth)
 	return IMAGE_OPTIONS_MENUBACK->mHeight
 #if defined(__IPHONEOS__)
 		+ 82
-#elif defined(__APPLE__)
+#elif defined(__APPLE__) || defined(_WIN32)
 			+ 102
 #endif
 		;
@@ -245,8 +249,17 @@ void NewOptionsDialog::Resize(int theX, int theY, int theWidth, int theHeight)
 		mAlmanacButton->mY += 43;
 	}
 
-#if defined(__APPLE__) && !defined(__IPHONEOS__)
+#if (defined(__APPLE__) && !defined(__IPHONEOS__)) || defined(_WIN32)
 	// Use the original slider thumb height to make room for a row per gameplay option.
+#ifdef _WIN32
+	mMusicVolumeSlider->Resize(176, 106, 135, 29);
+	mSfxVolumeSlider->Resize(176, 135, 135, 29);
+	mAutoCollectSunCheckbox->Resize(258, 164, 42, 39);
+	mGameSpeedButton->Resize(236, 203, 83, 29);
+	mShowHealthCheckbox->Resize(258, 232, 42, 39);
+	mAutoCollectMoneyCheckbox->Resize(258, 271, 42, 39);
+	mFullscreenCheckbox->Resize(258, 310, 42, 39);
+#else
 	mMusicVolumeSlider->Resize(199, 106, 135, 29);
 	mSfxVolumeSlider->Resize(199, 135, 135, 29);
 	mAutoCollectSunCheckbox->Resize(283, 164, 42, 39);
@@ -255,6 +268,7 @@ void NewOptionsDialog::Resize(int theX, int theY, int theWidth, int theHeight)
 	mAutoCollectMoneyCheckbox->Resize(283, 271, 42, 39);
 	mHardwareAccelerationCheckbox->Resize(161, 310, 42, 39);
 	mFullscreenCheckbox->Resize(305, 310, 42, 39);
+#endif
 	mAlmanacButton->mY += 113;
 	mRestartButton->mY += 113;
 	mBackToMainButton->mY += 113;
@@ -284,7 +298,7 @@ void NewOptionsDialog::Resize(int theX, int theY, int theWidth, int theHeight)
 
 void NewOptionsDialog::Draw(Sexy::Graphics* g)
 {
-#if defined(__IPHONEOS__) || defined(__APPLE__)
+#if defined(__IPHONEOS__) || defined(__APPLE__) || defined(_WIN32)
 	// Extend only the quiet stone middle; preserve the title and footer artwork.
 	const int w = IMAGE_OPTIONS_MENUBACK->mWidth;
 	const int h = IMAGE_OPTIONS_MENUBACK->mHeight;
@@ -296,7 +310,7 @@ void NewOptionsDialog::Draw(Sexy::Graphics* g)
 	g->DrawImage(IMAGE_OPTIONS_MENUBACK, 0, 0);
 #endif
 
-#if !defined(__APPLE__) || defined(__IPHONEOS__)
+#if (!defined(__APPLE__) && !defined(_WIN32)) || defined(__IPHONEOS__)
 	int aMusicOffset = 0;
 	int aSfxOffset = 0;
 	int a3DAccelOffset = 0;
@@ -316,12 +330,24 @@ void NewOptionsDialog::Draw(Sexy::Graphics* g)
 	float aFontScale = static_cast<float>(mApp->GetDouble("OPTION_DLG_LABEL_FONT_SCALE", 1.0));
 	if (aFontScale != 1.0f)
 		g->SetScale(aFontScale, aFontScale, 0.0f, 0.0f);
-#if defined(__APPLE__) && !defined(__IPHONEOS__)
+#if (defined(__APPLE__) && !defined(__IPHONEOS__)) || defined(_WIN32)
 	const bool aChinese = mApp->GetString("LOCALE", "").starts_with("Chinese");
 	const auto drawLabel = [&](const std::string& label, int x, int y)
 	{
 		PvzpDrawString(g, label, x, y, FONT_DWARVENTODCRAFT18, aTextColor, DrawStringJustification::DS_ALIGN_RIGHT);
 	};
+#ifdef _WIN32
+	const int aWinSliderLabelX = mMusicVolumeSlider->mX - 10;
+	const int aWinCheckboxLabelX = mAutoCollectSunCheckbox->mX - 10;
+	const int aWinSpeedLabelX = mGameSpeedButton->mX - 10;
+	drawLabel(mApp->GetString("OPTIONS_MUSIC_LABEL", "Music"), aWinSliderLabelX, mMusicVolumeSlider->mY + 19);
+	drawLabel(mApp->GetString("OPTIONS_SOUNDFX", "Sound FX"), aWinSliderLabelX, mSfxVolumeSlider->mY + 19);
+	drawLabel(mApp->GetString("OPTIONS_AUTO_COLLECT_SUN", aChinese ? "自动收集阳光" : "Collect sun"), aWinCheckboxLabelX, mAutoCollectSunCheckbox->mY + 22);
+	drawLabel(mApp->GetString("OPTIONS_GAME_SPEED", aChinese ? "游戏速度" : "Game speed"), aWinSpeedLabelX, mGameSpeedButton->mY + 19);
+	drawLabel(mApp->GetString("OPTIONS_SHOW_HEALTH", aChinese ? "显示生命" : "Show health"), aWinCheckboxLabelX, mShowHealthCheckbox->mY + 22);
+	drawLabel(mApp->GetString("OPTIONS_AUTO_COLLECT_MONEY", aChinese ? "自动收集金币" : "Collect coins"), aWinCheckboxLabelX, mAutoCollectMoneyCheckbox->mY + 22);
+	drawLabel(mApp->GetString("OPTIONS_FULL_SCREEN", "Full Screen"), aWinCheckboxLabelX, mFullscreenCheckbox->mY + 22);
+#else
 	drawLabel(mApp->GetString("OPTIONS_MUSIC_LABEL", "Music"), aSliderLabelsX, mMusicVolumeSlider->mY + 19);
 	drawLabel(mApp->GetString("OPTIONS_SOUNDFX", "Sound FX"), aSliderLabelsX, mSfxVolumeSlider->mY + 19);
 	drawLabel(mApp->GetString("OPTIONS_AUTO_COLLECT_SUN", aChinese ? "自动收集阳光" : "Collect sun"), aCheckboxLabelsX, mAutoCollectSunCheckbox->mY + 22);
@@ -330,6 +356,7 @@ void NewOptionsDialog::Draw(Sexy::Graphics* g)
 	drawLabel(mApp->GetString("OPTIONS_AUTO_COLLECT_MONEY", aChinese ? "自动收集金币" : "Collect coins"), aCheckboxLabelsX, mAutoCollectMoneyCheckbox->mY + 22);
 	drawLabel(mApp->GetString("OPTIONS_3D_ACCELERATION", "3D Acceleration"), mHardwareAccelerationCheckbox->mX - 9, mHardwareAccelerationCheckbox->mY + 22);
 	drawLabel(mApp->GetString("OPTIONS_FULL_SCREEN", "Full Screen"), mFullscreenCheckbox->mX - 9, mFullscreenCheckbox->mY + 22);
+#endif
 #else
 	PvzpDrawString(g, mApp->GetString("OPTIONS_MUSIC_LABEL", "Music"), aSliderLabelsX, 140 + aMusicOffset, FONT_DWARVENTODCRAFT18, aTextColor, DrawStringJustification::DS_ALIGN_RIGHT);
 	PvzpDrawString(g, mApp->GetString("OPTIONS_SOUNDFX", "Sound FX"), aSliderLabelsX, 167 + aSfxOffset, FONT_DWARVENTODCRAFT18, aTextColor, DrawStringJustification::DS_ALIGN_RIGHT);
@@ -464,7 +491,7 @@ void NewOptionsDialog::ButtonPress([[maybe_unused]] int theId)
 
 void NewOptionsDialog::ButtonDepress(int theId)
 {
-#if defined(__IPHONEOS__) || defined(__APPLE__)
+#if defined(__IPHONEOS__) || defined(__APPLE__) || defined(_WIN32)
 	if (theId == NewOptionsDialog_GameSpeed)
 	{
 		mApp->SetGameSpeedHalfUnits(mApp->mGameSpeedHalfUnits % 4 + 1);

@@ -67,6 +67,12 @@ public:
 
 	bool					mBitsChanged;
 	SexyAppBase*			mApp;
+#ifdef _WIN32
+	std::unique_ptr<MemoryImage> mHiResImage;
+	std::string mHiResPath;
+	bool mHiResAttempted = false;
+	bool HasHiResCandidate() const { return mHiResImage != nullptr || (!mHiResAttempted && !mHiResPath.empty()); }
+#endif
 
 private:
 	void					Init();

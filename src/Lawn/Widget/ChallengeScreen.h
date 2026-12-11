@@ -36,6 +36,9 @@ class NewLawnButton;
 class ChallengeScreen : public Widget, public ButtonListener
 {
 private:
+#ifdef _WIN32
+	std::unique_ptr<Sexy::Image> mWideBackdrop;
+#endif
 	enum
 	{
 		ChallengeScreen_Back = 100,

@@ -24,6 +24,9 @@
 #include "../../LawnApp.h"
 #include "../System/Music.h"
 #include "ChallengeScreen.h"
+#ifdef _WIN32
+#include "graphics/GLInterface.h"
+#endif
 #include "../../Resources.h"
 #include "../ToolTipWidget.h"
 #include "../System/PlayerInfo.h"
@@ -118,12 +121,15 @@ ChallengeScreen::ChallengeScreen(LawnApp* theApp, ChallengePage thePage)
 	mLockShakeY = 0;
 	mPageIndex = thePage;
 	mApp = theApp;
+#ifdef _WIN32
+	mWideBackdrop = mApp->mGLInterface->LoadWideBackdrop("ui/challenge-wide.png");
+#endif
 	mClip = false;
 	mCheatEnableChallenges = false;
 	mUnlockState = UNLOCK_OFF;
 	mUnlockChallengeIndex = -1;
 	mUnlockStateCounter = 0;
-	mLimboPageUnlocked = false;
+	mLimboPageUnlocked = true;
 	mClickCount = 0;
 	mLastClickUpdateCnt = 0;
 	mLoadedResourceNames.push_back("DelayLoad_ChallengeScreen");
@@ -144,17 +150,39 @@ ChallengeScreen::ChallengeScreen(LawnApp* theApp, ChallengePage thePage)
 		mPageButton[aPageIdx] = std::make_unique<ButtonWidget>(ChallengeScreen::ChallengeScreen_Page + aPageIdx, this);
 		ButtonWidget* aPageButton = mPageButton[aPageIdx].get();
 		aPageButton->mDoFinger = true;
-		if (aPageIdx == CHALLENGE_PAGE_LIMBO)
-			aPageButton->mLabel = mApp->GetString("LIMBO_PAGE_BUTTON", "Limbo Page");
+		if (aPageIdx == CHALLENGE_PAGE_CHALLENGE)
+		{
+			aPageButton->mLabel = mApp->GetString("MINIGAMES_PAGE_BUTTON", "迷你游戏");
+			aPageButton->mButtonImage = Sexy::IMAGE_SEEDCHOOSER_BUTTON2;
+			aPageButton->mOverImage = Sexy::IMAGE_SEEDCHOOSER_BUTTON2_GLOW;
+			aPageButton->mDownImage = Sexy::IMAGE_SEEDCHOOSER_BUTTON2_GLOW;
+			aPageButton->SetFont(Sexy::FONT_BRIANNETOD12);
+			aPageButton->SetLabelColor(Color(42, 42, 90));
+			aPageButton->SetLabelHiliteColor(Color(42, 42, 90));
+			aPageButton->Resize(275, 568, 111, 26);
+		}
+		else if (aPageIdx == CHALLENGE_PAGE_LIMBO)
+		{
+			aPageButton->mLabel = mApp->GetString("LIMBO_PAGE_BUTTON", "隐藏关卡");
+			aPageButton->mButtonImage = Sexy::IMAGE_SEEDCHOOSER_BUTTON2;
+			aPageButton->mOverImage = Sexy::IMAGE_SEEDCHOOSER_BUTTON2_GLOW;
+			aPageButton->mDownImage = Sexy::IMAGE_SEEDCHOOSER_BUTTON2_GLOW;
+			aPageButton->SetFont(Sexy::FONT_BRIANNETOD12);
+			aPageButton->SetLabelColor(Color(42, 42, 90));
+			aPageButton->SetLabelHiliteColor(Color(42, 42, 90));
+			aPageButton->Resize(414, 568, 111, 26);
+		}
 		else
+		{
 			aPageButton->mLabel = PvzpReplaceNumberString("[PAGE_X]", "{PAGE}", aPageIdx);
-		aPageButton->mButtonImage = Sexy::IMAGE_BLANK;
-		aPageButton->mOverImage = Sexy::IMAGE_BLANK;
-		aPageButton->mDownImage = Sexy::IMAGE_BLANK;
-		aPageButton->SetFont(Sexy::FONT_BRIANNETOD12);
-		aPageButton->SetLabelColor(Color(255, 240, 0));
-		aPageButton->SetLabelHiliteColor(Color(220, 220, 0));
-		aPageButton->Resize(200 + 100 * aPageIdx, 540, 100, 75);
+			aPageButton->mButtonImage = Sexy::IMAGE_BLANK;
+			aPageButton->mOverImage = Sexy::IMAGE_BLANK;
+			aPageButton->mDownImage = Sexy::IMAGE_BLANK;
+			aPageButton->SetFont(Sexy::FONT_BRIANNETOD12);
+			aPageButton->SetLabelColor(Color(255, 240, 0));
+			aPageButton->SetLabelHiliteColor(Color(220, 220, 0));
+			aPageButton->Resize(200 + 100 * aPageIdx, 540, 100, 75);
+		}
 		if (!ShowPageButtons() || aPageIdx == CHALLENGE_PAGE_SURVIVAL || aPageIdx == CHALLENGE_PAGE_PUZZLE)
 			aPageButton->mVisible = false;
 	}
@@ -357,28 +385,31 @@ int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex)
 
 bool ChallengeScreen::ShowPageButtons()
 {
-	return mApp->mCheatKeys && mPageIndex != CHALLENGE_PAGE_SURVIVAL && mPageIndex != CHALLENGE_PAGE_PUZZLE;
+	return mPageIndex == CHALLENGE_PAGE_CHALLENGE || mPageIndex == CHALLENGE_PAGE_LIMBO;
 }
 
 void ChallengeScreen::UpdateButtons()
 {
 	for (int aChallengeMode = 0; aChallengeMode < NUM_CHALLENGE_MODES; aChallengeMode++)
 		mChallengeButtons[aChallengeMode]->mVisible = GetChallengeDefinition(aChallengeMode).mPage == mPageIndex;
+	const bool showMiniGameTabs = ShowPageButtons();
 	for (int aPage = 0; aPage < MAX_CHALLANGE_PAGES; aPage++)
 	{
 		ButtonWidget* aPageButton = mPageButton[aPage].get();
 
-		if (mLimboPageUnlocked && aPage == CHALLENGE_PAGE_LIMBO)
-			aPageButton->mVisible = true;
+		if (aPage == CHALLENGE_PAGE_CHALLENGE || aPage == CHALLENGE_PAGE_LIMBO)
+			aPageButton->mVisible = showMiniGameTabs;
+		else
+			aPageButton->mVisible = false;
 
 		if (aPage == mPageIndex)
 		{
-			aPageButton->SetLabelColor(Color(64, 64, 64));
+			aPageButton->SetLabelColor(Color(110, 110, 130));
 			aPageButton->mDisabled = true;
 		}
 		else
 		{
-			aPageButton->SetLabelColor(Color(255, 240, 0));
+			aPageButton->SetLabelColor(Color(42, 42, 90));
 			aPageButton->mDisabled = false;
 		}
 	}
@@ -569,7 +600,11 @@ void ChallengeScreen::DrawButton(Graphics* g, int theChallengeIndex)
 void ChallengeScreen::Draw(Graphics* g)
 {
 	g->SetLinearBlend(true);
-	g->DrawImage(Sexy::IMAGE_CHALLENGE_BACKGROUND, 0, 0);
+#ifdef _WIN32
+	if (!mApp->mGLInterface->DrawWideBackdrop(g, mWideBackdrop.get()) &&
+		!mApp->mGLInterface->DrawWide3Slice(Sexy::IMAGE_CHALLENGE_BACKGROUND, 48))
+#endif
+		g->DrawImage(Sexy::IMAGE_CHALLENGE_BACKGROUND, 0, 0);
 
 	std::string aTitleString =
 		mPageIndex == CHALLENGE_PAGE_SURVIVAL ? "[PICK_AREA]" :

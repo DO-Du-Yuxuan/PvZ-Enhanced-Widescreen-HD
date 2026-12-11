@@ -63,6 +63,9 @@
 #include "misc/Debug.h"
 #include "misc/KeyCodes.h"
 #include "graphics/GLInterface.h"
+#ifdef _WIN32
+#include "graphics/ImageFont.h"
+#endif
 #include "graphics/GLImage.h"
 #include "graphics/MemoryImage.h"
 #include "widget/Dialog.h"
@@ -81,6 +84,7 @@
 #include "sound/DummyMusicInterface.h"
 #include "misc/memmgr.h"
 #include "misc/RegEmu.h"
+#include <unordered_map>
 
 using namespace Sexy;
 
@@ -1093,6 +1097,10 @@ void SexyAppBase::WriteToRegistry()
 	RegistryWriteInteger("ScreenMode", mIsWindowed ? 0 : 1);
 	RegistryWriteInteger("PreferredX", mPreferredX);
 	RegistryWriteInteger("PreferredY", mPreferredY);
+#ifdef _WIN32
+	RegistryWriteInteger("WindowedWidth", mWindowedWidth);
+	RegistryWriteInteger("WindowedHeight", mWindowedHeight);
+#endif
 	RegistryWriteInteger("CustomCursors", mCustomCursorsEnabled ? 1 : 0);
 	RegistryWriteInteger("InProgress", 0);
 	RegistryWriteBoolean("WaitForVSync", mWaitForVSync);
@@ -1352,6 +1360,10 @@ void SexyAppBase::ReadFromRegistry()
 
 	RegistryReadInteger("PreferredX", &mPreferredX);
 	RegistryReadInteger("PreferredY", &mPreferredY);
+#ifdef _WIN32
+	RegistryReadInteger("WindowedWidth", &mWindowedWidth);
+	RegistryReadInteger("WindowedHeight", &mWindowedHeight);
+#endif
 
 	if (RegistryReadInteger("CustomCursors", &anInt))
 		EnableCustomCursors(anInt != 0);
@@ -1578,6 +1590,9 @@ void SexyAppBase::Shutdown()
 	}
 	else if (!mShutdown)
 	{
+#ifdef _WIN32
+		ClearWinVectorFontCache();
+#endif
 		if (mRecordingDemoBuffer) // every quit path converges here; close the stream before any shutdown IO
 		{
 			WriteDemoTimingBlock();
@@ -3566,6 +3581,60 @@ void SexyAppBase::EnableCustomCursors(bool enabled)
 	EnforceCursor();
 }
 
+#ifdef _WIN32
+namespace Sexy
+{
+std::string FindWinHiResImagePath(std::string_view theFileName)
+{
+	if (theFileName.empty() ||
+		theFileName.find("ui/hd/") != std::string_view::npos ||
+		theFileName.find("ui\\hd\\") != std::string_view::npos)
+		return {};
+
+	static const std::unordered_map<std::string, std::string> sHdMap = []() {
+		std::unordered_map<std::string, std::string> map;
+		std::error_code ec;
+		const std::filesystem::path hdDir(GetResourcePath("ui/hd"));
+		if (std::filesystem::is_directory(hdDir, ec))
+		{
+			for (const auto& entry : std::filesystem::directory_iterator(hdDir, ec))
+			{
+				if (!entry.is_regular_file(ec))
+					continue;
+				const auto ext = entry.path().extension().string();
+				if (ext.size() != 4 ||
+					std::tolower(static_cast<unsigned char>(ext[1])) != 'p' ||
+					std::tolower(static_cast<unsigned char>(ext[2])) != 'n' ||
+					std::tolower(static_cast<unsigned char>(ext[3])) != 'g')
+					continue;
+				std::string stem = entry.path().stem().string();
+				for (char& ch : stem)
+					ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+				map.emplace(std::move(stem), entry.path().string());
+			}
+		}
+		return map;
+	}();
+
+	if (sHdMap.empty())
+		return {};
+
+	std::string stem(theFileName);
+	const size_t slashPos = stem.find_last_of("/\\");
+	if (slashPos != std::string::npos)
+		stem = stem.substr(slashPos + 1);
+	const size_t dotPos = stem.find_last_of('.');
+	if (dotPos != std::string::npos)
+		stem = stem.substr(0, dotPos);
+	for (char& ch : stem)
+		ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+
+	auto it = sHdMap.find(stem);
+	return it != sHdMap.end() ? it->second : std::string{};
+}
+}
+#endif
+
 Sexy::GLImage* SexyAppBase::GetImage(const std::string& theFileName, bool commitBits)
 {
 	std::unique_ptr<ImageLib::Image> aLoadedImage(ImageLib::GetImage(theFileName, true));
@@ -3576,6 +3645,10 @@ Sexy::GLImage* SexyAppBase::GetImage(const std::string& theFileName, bool commit
 	GLImage* anImage = new GLImage(mGLInterface.get());
 	anImage->SetBits(aLoadedImage->GetBits(), aLoadedImage->GetWidth(), aLoadedImage->GetHeight(), commitBits);
 	anImage->mFilePath = theFileName;
+#ifdef _WIN32
+	if (anImage->mWidth > 0 && anImage->mHeight > 0)
+		anImage->mHiResPath = Sexy::FindWinHiResImagePath(theFileName);
+#endif
 #ifdef LOW_MEMORY
 	anImage->mPurgeBits = true;
 #endif

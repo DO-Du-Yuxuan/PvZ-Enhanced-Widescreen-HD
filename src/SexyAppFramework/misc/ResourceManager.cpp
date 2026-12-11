@@ -745,6 +745,14 @@ bool ResourceManager::DoLoadImage(ImageRes *theRes)
 	aGLImage->mNumRows = theRes->mRows;
 	aGLImage->mNumCols = theRes->mCols;
 
+#ifdef _WIN32
+	if (aGLImage->mWidth > 0 && aGLImage->mHeight > 0 && aGLImage->mHiResPath.empty() && !theRes->mPath.empty())
+	{
+		extern std::string FindWinHiResImagePath(std::string_view theFileName);
+		aGLImage->mHiResPath = FindWinHiResImagePath(theRes->mPath);
+	}
+#endif
+
 	if (aGLImage->mPurgeBits)
 		aGLImage->PurgeBits();
 

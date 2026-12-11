@@ -24,6 +24,7 @@
 
 #include "../../ConstEnums.h"
 #include "widget/Widget.h"
+#include <memory>
 #include <string_view>
 
 class LawnApp;
@@ -71,6 +72,10 @@ public:
 	int			mScrollDecay;				//+0xB4
 	int			mDefaultScrollValue;		//+0xB8
 	bool		mDidPressMoreButton;		//+0xBC
+#ifdef _WIN32
+	std::unique_ptr<Image> mWideTopBack;
+	std::unique_ptr<Image> mWideHoleTile;
+#endif
 
 	AchievementsWidget(LawnApp* theApp);
 	~AchievementsWidget() override;

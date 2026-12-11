@@ -434,6 +434,11 @@ void PvzpDrawStringMatrix(Graphics* g, const _Font* theFont, const SexyMatrix3& 
 	if (!aFont->mFontData->mInitialized)
 		return;
 
+#ifdef _WIN32
+	if (aFont->DrawStringMatrixWinVector(g, theMatrix, aFinalString, theColor))
+		return;
+#endif
+
 	aFont->Prepare();
 	int aCurXPos = 0;
 	int aCurPoolIdx = 0;

@@ -23,11 +23,19 @@
  */
 
 #include <SDL.h>
+#ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#include <windows.h>
+#include <mmsystem.h>
+#endif
 
 #ifdef __IPHONEOS__
 extern "C" int PVZAttachSDLWindowToScene(SDL_Window* window);
 #endif
 
+#include <algorithm>
 #include <memory>
 #include <type_traits>
 
@@ -65,6 +73,21 @@ void SexyAppBase::MakeWindow()
 #endif
 		SDL_Init(SDL_INIT_VIDEO);
 
+		int windowWidth = mWidth;
+		int windowHeight = mHeight;
+#ifdef _WIN32
+		if (mWindowedWidth > 0 && mWindowedHeight > 0)
+		{
+			SDL_Rect usableBounds{};
+			if (SDL_GetDisplayUsableBounds(0, &usableBounds) == 0 &&
+				usableBounds.w >= 432 && usableBounds.h >= 340)
+			{
+				windowWidth = std::clamp(mWindowedWidth, 400, usableBounds.w - 32);
+				windowHeight = std::clamp(mWindowedHeight, 300, usableBounds.h - 40);
+			}
+		}
+#endif
+
 		Uint32 winFlags = SDL_WINDOW_OPENGL | SDL_WINDOW_RESIZABLE
 			| (!mIsWindowed ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0);
 
@@ -79,7 +102,7 @@ void SexyAppBase::MakeWindow()
 		WindowPtr window(SDL_CreateWindow(
 			mTitle.c_str(),
 			SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-			mWidth, mHeight, winFlags), &SDL_DestroyWindow);
+			windowWidth, windowHeight, winFlags), &SDL_DestroyWindow);
 		GLContextPtr context(nullptr, &SDL_GL_DeleteContext);
 
 #ifdef __IPHONEOS__
@@ -119,7 +142,7 @@ void SexyAppBase::MakeWindow()
 			window.reset(SDL_CreateWindow(
 				mTitle.c_str(),
 				SDL_WINDOWPOS_CENTERED, SDL_WINDOWPOS_CENTERED,
-				mWidth, mHeight, winFlags));
+				windowWidth, windowHeight, winFlags));
 
 			if (window)
 				context.reset(SDL_GL_CreateContext(window.get()));
@@ -135,7 +158,14 @@ void SexyAppBase::MakeWindow()
 		}
 #endif
 
-		SDL_GL_SetSwapInterval(1);
+#ifdef _WIN32
+		static struct WinHighResTimerGuard {
+			WinHighResTimerGuard() { timeBeginPeriod(1); }
+			~WinHighResTimerGuard() { timeEndPeriod(1); }
+		} sWinHighResTimerGuard;
+#endif
+		if (SDL_GL_SetSwapInterval(-1) != 0)
+			SDL_GL_SetSwapInterval(1);
 
 		mWindow = (void*)window.release();
 		mContext = (void*)context.release();

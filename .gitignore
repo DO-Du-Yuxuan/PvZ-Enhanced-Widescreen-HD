@@ -462,6 +462,11 @@ build-*/
 /userdata/
 /cache32/
 /cache64/
+/ui/hd/
+main.pak
+*.pak
+*.exe
+*.dll
 registry.regemu
 *.ipa
 *.mobileprovision

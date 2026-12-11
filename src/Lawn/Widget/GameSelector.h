@@ -35,6 +35,7 @@ class ZombatarWidget;
 namespace Sexy
 {
 	class DialogButton;
+	class Image;
 }
 
 using namespace Sexy;
@@ -50,6 +51,9 @@ enum SelectorAnimState
 class GameSelector : public Widget, public ButtonListener
 {
 private:
+#ifdef _WIN32
+	std::unique_ptr<Sexy::Image> mWideMenuLayers[3];
+#endif
 	enum
 	{
 		GameSelector_Adventure = 100,
@@ -119,6 +123,9 @@ public:
 	~GameSelector() override;
 
 	void                        SyncProfile(bool theShowLoading);
+#ifdef _WIN32
+	void                        DrawAll(ModalFlags* theFlags, Graphics* g) override;
+#endif
 	void                        Draw(Graphics* g) override;
 	void                        DrawOverlay(Graphics* g) override;
 	void                        Update() override;

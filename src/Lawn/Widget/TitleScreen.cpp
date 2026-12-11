@@ -23,6 +23,9 @@
 #include "widget/HyperlinkWidget.h"
 #include "widget/WidgetManager.h"
 #include "graphics/ImageFont.h"
+#ifdef _WIN32
+#include "graphics/GLInterface.h"
+#endif
 #include "sound/SoundManager.h"
 #include "../../LawnApp.h"
 #include "../../Resources.h"
@@ -156,7 +159,18 @@ void TitleScreen::Draw(Graphics* g)
 		return;
 	}
 
-	g->DrawImage(IMAGE_TITLESCREEN, 0, 0);
+#ifdef _WIN32
+	if (!mCheckedWideTitleImage)
+	{
+		mCheckedWideTitleImage = true;
+		mWideTitleImage = mApp->mGLInterface->LoadWideBackdrop("ui/titlescreen-wide.png");
+	}
+
+	if (!mApp->mGLInterface->DrawWideBackdrop(g, mWideTitleImage.get()))
+#endif
+	{
+		g->DrawImage(IMAGE_TITLESCREEN, 0, 0);
+	}
 	if (mNeedToInit)
 	{
 		return;

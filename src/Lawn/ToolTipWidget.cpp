@@ -186,13 +186,14 @@ void ToolTipWidget::Draw(Graphics* g)
 	{
 		aPosX -= mWidth / 2;
 	}
+	const int aMaxRight = std::max(BOARD_WIDTH, g->mClipRect.mX + g->mClipRect.mWidth);
 	if (mMinLeft - g->mTransX > aPosX)  // aPosX + g->mTransX < mMinLeft
 	{
 		aPosX = mMinLeft - static_cast<int>(g->mTransX);
 	}
-	else if (aPosX + mWidth + g->mTransX > BOARD_WIDTH)
+	else if (aPosX + mWidth + g->mTransX > aMaxRight)
 	{
-		aPosX = BOARD_WIDTH - g->mTransX - mWidth;
+		aPosX = aMaxRight - static_cast<int>(g->mTransX) - mWidth;
 	}
 
 	int aPosY = mY;

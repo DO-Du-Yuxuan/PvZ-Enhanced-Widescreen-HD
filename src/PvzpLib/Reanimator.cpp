@@ -707,6 +707,14 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, [[maybe_unused]] int
 			aImage = aTrackInstance->mImageOverride;
 			aAtlasImage = nullptr;
 		}
+#ifdef _WIN32
+		else if (aAtlasImage != nullptr && aAtlasImage->mOriginalImage != nullptr &&
+			static_cast<MemoryImage*>(aAtlasImage->mOriginalImage)->HasHiResCandidate())
+		{
+			aImage = aAtlasImage->mOriginalImage;
+			aAtlasImage = nullptr;
+		}
+#endif
 		else if (aAtlasImage == nullptr && reinterpret_cast<uintptr_t>(aImage) <= 1000)
 		{
 			aImage = nullptr;  // Invalid encoded handle; never treat it as a raw Image*.

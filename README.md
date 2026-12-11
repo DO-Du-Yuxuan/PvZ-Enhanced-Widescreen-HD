@@ -1,4 +1,39 @@
-# PvZ-Portable Apple
+# PvZ-Enhanced Windows x64（植物大战僵尸 GOTY 宽屏高清增强版）
+
+基于 [wszqkzqk/PvZ-Portable](https://github.com/wszqkzqk/PvZ-Portable) 与 [Matrixqlc/PvZ-Portable-Apple](https://github.com/Matrixqlc/PvZ-Portable-Apple) 二次开发的 **Windows x64 宽屏高清增强版**，完整保留经典 PC 年度版（GOTY）原汁原味玩法，同时全面升级现代高分宽屏体验。
+
+## Windows 宽屏高清增强特性
+
+- **全界面真 16:9 / 宽屏适配（消除 4:3 切割与黑边）**：
+  - 标题页、主菜单（含左右滑动切换大头贴 / 向下滑动成就）、疯狂戴夫商店（含白天/黑夜无缝街景与货车右侧补全、戴夫左臂无裁切）、图鉴、迷你游戏/解谜/生存选关、过关奖励与僵尸纸条、禅境花园/蘑菇园/水族馆/智慧树、全部对局草坪与通关 MV 均支持全宽屏渲染。
+  - 同步修正宽屏相机平移下的选卡顶部卡牌栏对齐、右侧预览僵尸鼠标悬停/点击命中坐标、右侧雾气与血条/阴影裁剪。
+- **高刷新率 & 丝滑体验**：
+  - 自动识别显示器真实刷新率（支持 120Hz / 144Hz / 240Hz 等高刷屏），配合 Windows 1ms 多媒体定时器与自适应垂直同步（Adaptive VSync）。
+  - 隐藏 Windows 无效的 3D 加速选项并居中优化设置面板布局。
+- **高清矢量卡通中文字体**：
+  - 集成开源卡通字体 [站酷快乐体（ZCOOL KuaiLe，SIL OFL）](ui-widescreen/pvz-cartoon.ttf)，通过 Windows GDI 3× 超采样缓存清晰渲染全游戏界面文字、提示框（Tooltip）与矩阵动画大字。
+- **2× 高清贴图按需加载引擎**：
+  - 支持 `ui/hd/<贴图名>.png` 2× 高清覆盖（自动绕过 1× ReanimAtlas）；启动时一次性建立目录内存索引，首次上屏按需延迟解码，兼顾高清画质与秒开启动速度。
+- **默认解锁原版隐藏关卡（Limbo Page）**：
+  - 迷你游戏界面底部新增「迷你游戏 / 隐藏关卡」切换标签，无需修改存档即可体验全部 10 个原版隐藏废案关卡。
+
+## Windows 快速构建与运行
+
+### 1. 准备运行资源（请使用正版游戏数据）
+本仓库不包含 PopCap 原版商业数据。编译完成后，将经典 PC 年度版（GOTY）的以下文件放到 `pvz-portable.exe` 同级目录：
+- `main.pak`
+- `properties/`
+- 将本仓库的 `ui-widescreen/` 重命名（或复制内容）为同级 `ui/` 目录；如需 2× 高清角色/地图贴图，可将兼容的 2× PNG 放入 `ui/hd/`。
+
+### 2. 使用 MSYS2 UCRT64 + CMake + Ninja 编译（Windows x64）
+```powershell
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel 12
+```
+
+---
+
+## 原上游项目说明（PvZ-Portable Apple）
 
 经典初代《植物大战僵尸》PC 年度版（GOTY）的社区移植改进分支，面向 iPhone、iPad 和 Apple 芯片 Mac。项目以 [wszqkzqk 的 PvZ-Portable](https://github.com/wszqkzqk/PvZ-Portable) 为基础，继承了上游的三端支持、基础玩法、资源加载和跨平台关卡存档。这里主要改进触屏操作、游戏菜单和冒险重玩体验。
 

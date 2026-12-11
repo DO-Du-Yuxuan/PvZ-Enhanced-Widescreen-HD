@@ -67,6 +67,11 @@ public:
 	std::unique_ptr<Plant>		mPlant;
 	std::unique_ptr<Zombie>		mZombie;
 	std::array<std::unique_ptr<Zombie>, 400>	mZombiePerfTest;
+#ifdef _WIN32
+	std::unique_ptr<Image>		mWideIndexBack;
+	std::unique_ptr<Image>		mWidePlantBack;
+	std::unique_ptr<Image>		mWideZombieBack;
+#endif
 
 public:
 	AlmanacDialog(LawnApp* theApp);

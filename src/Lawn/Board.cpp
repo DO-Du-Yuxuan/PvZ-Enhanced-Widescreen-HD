@@ -48,6 +48,9 @@
 #include "../PvzpLib/EffectSystem.h"
 #include "../PvzpLib/PvzpStringFile.h"
 #include "graphics/ImageFont.h"
+#ifdef _WIN32
+#include "graphics/GLInterface.h"
+#endif
 #include "sound/SoundManager.h"
 #include "widget/ButtonWidget.h"
 #include "widget/WidgetManager.h"
@@ -2907,13 +2910,14 @@ PlantingReason Board::CanPlantAt(int theGridX, int theGridY, SeedType theSeedTyp
 
 void Board::UpdateCursor(const HitResult* theHitResult)
 {
-	int aMouseX = mApp->mWidgetManager->mLastMouseX - mX;
+	const int aBoardOffsetX = GetVisualOffsetX();
+	int aMouseX = mApp->mWidgetManager->mLastMouseX - aBoardOffsetX;
 	int aMouseY = mApp->mWidgetManager->mLastMouseY - mY;
 	bool aShowFinger = false;
 	bool aShowDrag = false;
 	bool aHideCursor = false;
 
-	if (mApp->mSeedChooserScreen && mApp->mSeedChooserScreen->Contains(aMouseX + mX, aMouseY + mY))
+	if (mApp->mSeedChooserScreen && mApp->mSeedChooserScreen->Contains(mApp->mWidgetManager->mLastMouseX, mApp->mWidgetManager->mLastMouseY))
 		return;
 
 	if (mApp->GetDialogCount() > 0)
@@ -3105,7 +3109,8 @@ void Board::HighlightPlantsForMouse(int theMouseX, int theMouseY, const HitResul
 void Board::UpdateMousePosition()
 {
 	SeedType aCursorSeedType = GetSeedTypeInCursor();
-	int aMouseX = mApp->mWidgetManager->mLastMouseX - mX;
+	const int aBoardOffsetX = GetVisualOffsetX();
+	int aMouseX = mApp->mWidgetManager->mLastMouseX - aBoardOffsetX;
 	int aMouseY = mApp->mWidgetManager->mLastMouseY - mY;
 	HitResult aHitResult;
 	MouseHitTest(aMouseX, aMouseY, &aHitResult);
@@ -3206,7 +3211,8 @@ void Board::UpdateToolTip(const HitResult* theHitResult)
 		return;
 	}
 
-	int aMouseX = mApp->mWidgetManager->mLastMouseX - mX;
+	const int aBoardOffsetX = GetVisualOffsetX();
+	int aMouseX = mApp->mWidgetManager->mLastMouseX - aBoardOffsetX;
 	int aMouseY = mApp->mWidgetManager->mLastMouseY - mY;
 
 	if (mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO)
@@ -3268,7 +3274,7 @@ void Board::UpdateToolTip(const HitResult* theHitResult)
 		if (!mApp->mSeedChooserScreen->mImitaterButton->mBtnNoDraw)
 		{
 			mToolTip->CalculateSize();
-			if (mX + mToolTip->mX - mToolTip->mWidth / 2 < 524)
+			if (aBoardOffsetX + mToolTip->mX - mToolTip->mWidth / 2 < 524)
 			{
 				mToolTip->mMaxBottom = 503;
 			}
@@ -5853,6 +5859,34 @@ void Board::DrawIce(Graphics* g, int theGridY)
 	g->SetColorizeImages(false);
 }
 
+#ifdef _WIN32
+bool Board::HasWideLawnBackdrop() const
+{
+	return mBackground >= BackgroundType::BACKGROUND_1_DAY &&
+		mBackground <= BackgroundType::BACKGROUND_6_BOSS;
+}
+
+Image* Board::GetWideIndoorBackdrop()
+{
+	if (!mLoadedWideIndoorBackdrops)
+	{
+		mLoadedWideIndoorBackdrops = true;
+		mWideGreenhouseBackdrop = mApp->mGLInterface->LoadWideBackdrop("ui/background-greenhouse-wide.png");
+		mWideMushroomBackdrop = mApp->mGLInterface->LoadWideBackdrop("ui/background-mushroomgarden-wide.png");
+		mWideAquariumBackdrop = mApp->mGLInterface->LoadWideBackdrop("ui/aquarium1-wide.png");
+		mWideTreeBackdrop = mApp->mGLInterface->LoadWideBackdrop("ui/tree-bg-wide.png");
+	}
+	switch (mBackground)
+	{
+	case BackgroundType::BACKGROUND_GREENHOUSE:			return mWideGreenhouseBackdrop.get();
+	case BackgroundType::BACKGROUND_MUSHROOM_GARDEN:	return mWideMushroomBackdrop.get();
+	case BackgroundType::BACKGROUND_ZOMBIQUARIUM:		return mWideAquariumBackdrop.get();
+	case BackgroundType::BACKGROUND_TREEOFWISDOM:		return mWideTreeBackdrop.get();
+	default:											return nullptr;
+	}
+}
+#endif
+
 void Board::DrawBackdrop(Graphics* g)
 {
 	Image* aBgImage = nullptr;
@@ -5898,13 +5932,45 @@ void Board::DrawBackdrop(Graphics* g)
 	{
 		if (aBgImage == Sexy::IMAGE_BACKGROUND_MUSHROOMGARDEN || aBgImage == Sexy::IMAGE_BACKGROUND_GREENHOUSE || aBgImage == Sexy::IMAGE_AQUARIUM1)
 		{
+#ifdef _WIN32
+			Image* aDrawBg = GetWideIndoorBackdrop();
+			if (!aDrawBg)
+				aDrawBg = aBgImage;
+			const int aBgX = (BOARD_WIDTH - aDrawBg->GetWidth()) / 2;
+			g->DrawImage(aDrawBg, aBgX, 0);
+			const int aClipLeft = g->mClipRect.mX - static_cast<int>(g->mTransX);
+			const int aClipRight = aClipLeft + g->mClipRect.mWidth;
+			if (aClipLeft < aBgX)
+				g->DrawImage(aDrawBg, Rect(aClipLeft, 0, aBgX - aClipLeft, BOARD_HEIGHT), Rect(0, 0, 1, aDrawBg->GetHeight()));
+			if (aClipRight > aBgX + aDrawBg->GetWidth())
+				g->DrawImage(aDrawBg, Rect(aBgX + aDrawBg->GetWidth(), 0, aClipRight - (aBgX + aDrawBg->GetWidth()), BOARD_HEIGHT),
+					Rect(aDrawBg->GetWidth() - 1, 0, 1, aDrawBg->GetHeight()));
+#else
 			g->DrawImage(aBgImage, 0, 0);
+#endif
 		}
 		else
 		{
 			g->DrawImage(aBgImage, -BOARD_OFFSET, 0);
 		}
 	}
+#ifdef _WIN32
+	else if (mBackground == BackgroundType::BACKGROUND_TREEOFWISDOM)
+	{
+		if (Image* aTreeBg = GetWideIndoorBackdrop())
+		{
+			const int aBgX = (BOARD_WIDTH - aTreeBg->GetWidth()) / 2;
+			g->DrawImage(aTreeBg, aBgX, 0);
+			const int aClipLeft = g->mClipRect.mX - static_cast<int>(g->mTransX);
+			const int aClipRight = aClipLeft + g->mClipRect.mWidth;
+			if (aClipLeft < aBgX)
+				g->DrawImage(aTreeBg, Rect(aClipLeft, 0, aBgX - aClipLeft, BOARD_HEIGHT), Rect(0, 0, 1, aTreeBg->GetHeight()));
+			if (aClipRight > aBgX + aTreeBg->GetWidth())
+				g->DrawImage(aTreeBg, Rect(aBgX + aTreeBg->GetWidth(), 0, aClipRight - (aBgX + aTreeBg->GetWidth()), BOARD_HEIGHT),
+					Rect(aTreeBg->GetWidth() - 1, 0, 1, aTreeBg->GetHeight()));
+		}
+	}
+#endif
 
 	if (mApp->mGameScene == GameScenes::SCENE_ZOMBIES_WON)
 	{
@@ -7135,7 +7201,8 @@ void Board::DrawFadeOut(Graphics* g)
 	{
 		g->SetColor(Color(255, 255, 255, anAlpha));
 	}
-	g->FillRect(0, 0, mWidth, mHeight);
+	g->FillRect(g->mClipRect.mX - static_cast<int>(g->mTransX),
+		g->mClipRect.mY - static_cast<int>(g->mTransY), g->mClipRect.mWidth, g->mClipRect.mHeight);
 }
 
 void Board::DrawTopRightUI(Graphics* g)
@@ -7197,7 +7264,7 @@ void Board::DrawUIBottom(Graphics* g)
 		g->SetDrawMode(Graphics::DRAWMODE_ADDITIVE);
 		g->DrawImage(
 			IMAGE_BACKGROUND_GREENHOUSE_OVERLAY,
-			Rect(0, 0, BOARD_WIDTH, BOARD_HEIGHT),
+			Rect(g->mClipRect.mX - static_cast<int>(g->mTransX), g->mClipRect.mY - static_cast<int>(g->mTransY), g->mClipRect.mWidth, g->mClipRect.mHeight),
 			Rect(0, 0, IMAGE_BACKGROUND_GREENHOUSE_OVERLAY->mWidth, IMAGE_BACKGROUND_GREENHOUSE_OVERLAY->mHeight)
 		);
 		g->SetDrawMode(Graphics::DRAWMODE_NORMAL);
@@ -7388,7 +7455,11 @@ void Board::DrawFog(Graphics* g)
 
 			if (x == MAX_GRID_SIZE_X - 1)
 			{
-				g->DrawImageCel(aImageFog, aPosX + 80, aPosY, aCelCol, 0);
+				const float aRightEdge = static_cast<float>(g->mClipRect.mX + g->mClipRect.mWidth) - g->mTransX;
+				for (float aExtraX = aPosX + 80; aExtraX < aRightEdge + 80; aExtraX += 80)
+				{
+					g->DrawImageCel(aImageFog, aExtraX, aPosY, aCelCol, 0);
+				}
 			}
 		}
 	}
@@ -7410,7 +7481,8 @@ void Board::DrawUITop(Graphics* g)
 	if (mTimeStopCounter > 0)
 	{
 		g->SetColor(Color(200, 200, 200, 210));
-		g->FillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+		g->FillRect(g->mClipRect.mX - static_cast<int>(g->mTransX),
+			g->mClipRect.mY - static_cast<int>(g->mTransY), g->mClipRect.mWidth, g->mClipRect.mHeight);
 	}
 
 	if (mApp->mGameScene == GameScenes::SCENE_PLAYING || mApp->mGameMode == GameMode::GAMEMODE_TREE_OF_WISDOM)
@@ -7426,7 +7498,8 @@ void Board::DrawUITop(Graphics* g)
 	if ((mApp->mGameMode == GameMode::GAMEMODE_UPSELL || mApp->mGameMode == GameMode::GAMEMODE_INTRO) && mCutScene->mUpsellHideBoard)
 	{
 		g->SetColor(Color(0, 0, 0));
-		g->FillRect(0, 0, BOARD_WIDTH, BOARD_HEIGHT);
+		g->FillRect(g->mClipRect.mX - static_cast<int>(g->mTransX),
+			g->mClipRect.mY - static_cast<int>(g->mTransY), g->mClipRect.mWidth, g->mClipRect.mHeight);
 	}
 
 	if (mApp->mGameMode == GameMode::GAMEMODE_UPSELL)
@@ -7444,7 +7517,7 @@ void Board::DrawUITop(Graphics* g)
 		IsScaryPotterDaveTalking())
 	{
 		Graphics aScreenSpace(*g);
-		aScreenSpace.mTransX -= mX;
+		aScreenSpace.mTransX -= GetVisualOffsetX();
 		aScreenSpace.mTransY -= mY;
 		mApp->DrawCrazyDave(&aScreenSpace);
 	}
@@ -7494,6 +7567,39 @@ void Board::Draw(Graphics* g)
 	}
 
 	mDrawCount++;
+#ifdef _WIN32
+	Rect visible;
+	if (mApp->mGLInterface->BeginWideViewport(visible))
+	{
+		Graphics world(*g);
+		if (HasWideLawnBackdrop())
+		{
+			const int minCameraX = visible.mX + visible.mWidth - BOARD_IMAGE_WIDTH_OFFSET;
+			const int maxCameraX = visible.mX + BOARD_OFFSET;
+			if (minCameraX <= maxCameraX)
+			{
+				// Preserve the pan's easing while using the wider camera travel limits.
+				if (mApp->mGameScene == GameScenes::SCENE_LEVEL_INTRO)
+				{
+					if (world.mTransX < 0)
+						world.mTransX *= static_cast<float>(std::max(0, -minCameraX)) / (BOARD_IMAGE_WIDTH_OFFSET - BOARD_WIDTH);
+					else
+						world.mTransX *= static_cast<float>(std::max(0, maxCameraX)) / BOARD_OFFSET;
+				}
+				world.mTransX = std::round(std::clamp(world.mTransX,
+					static_cast<float>(minCameraX), static_cast<float>(maxCameraX)));
+			}
+		}
+		world.mClipRect = visible;
+		mVisualTransX = world.mTransX;
+		mHasVisualTransX = true;
+		DrawGameObjects(&world);
+		mApp->mGLInterface->EndWideViewport();
+		return;
+	}
+	mVisualTransX = static_cast<float>(mX);
+	mHasVisualTransX = true;
+#endif
 	DrawGameObjects(g);
 }
 
